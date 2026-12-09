@@ -22,6 +22,8 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -278,25 +280,32 @@ private fun InboxScreenHost(
             }
         }
         if (selectedScreen == "TASKS") {
-            TaskBoardScreen(
-                state = board,
-                onAction = { action ->
-                    when (action) {
-                        is UiTaskBoardAction.MoveTask ->
-                            setTaskStatus(db, store, deviceId, action.taskId, action.targetColumnId) { reload() }
-                    }
-                },
-            )
+            // Board and Today render into plain columns; host the vertical scroll
+            // here so taller-than-screen content is reachable (TaskBoardScreen's
+            // inner Row keeps its own horizontal scroll).
+            Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) {
+                TaskBoardScreen(
+                    state = board,
+                    onAction = { action ->
+                        when (action) {
+                            is UiTaskBoardAction.MoveTask ->
+                                setTaskStatus(db, store, deviceId, action.taskId, action.targetColumnId) { reload() }
+                        }
+                    },
+                )
+            }
         } else if (selectedScreen == "TODAY") {
-            DailyPlanScreen(
-                state = dailyPlan,
-                onAction = { action ->
-                    when (action) {
-                        is UiDailyPlanAction.CompleteTask ->
-                            setTaskStatus(db, store, deviceId, action.id, "DONE") { reload() }
-                    }
-                },
-            )
+            Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) {
+                DailyPlanScreen(
+                    state = dailyPlan,
+                    onAction = { action ->
+                        when (action) {
+                            is UiDailyPlanAction.CompleteTask ->
+                                setTaskStatus(db, store, deviceId, action.id, "DONE") { reload() }
+                        }
+                    },
+                )
+            }
         } else InboxScreen(
         state = ui,
         onAction = { action ->
