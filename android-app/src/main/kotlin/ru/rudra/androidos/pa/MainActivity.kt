@@ -647,11 +647,15 @@ private fun deleteTask(
     onDone: () -> Unit,
 ) {
     Thread {
-        val now = Instant.now().toString()
-        db.runInTransaction {
-            val row = db.entityDao().byId(id)
-            db.entityDao().tombstone(id, now)
-            store.applyChange(
+        try {
+            val now = Instant.now().toString()
+            db.runInTransaction {
+                val row = db.entityDao().byId(id)
+                // Only TASK rows are deletable from the board; a missing row
+                // means already deleted (idempotent re-press).
+                if (row == null || row.type != "TASK") return@runInTransaction
+                db.entityDao().tombstone(id, now)
+                store.applyChange(
                 Change(
                     id = UUID.randomUUID().toString(),
                     entityId = id,
@@ -666,6 +670,9 @@ private fun deleteTask(
                     retentionClass = RetentionClass.PERMANENT,
                 )
             )
+        }
+        } catch (e: Exception) {
+            android.util.Log.e("PA_APPROVE", "deleteTask($id) failed", e)
         }
         onDone()
     }.start()
