@@ -6,10 +6,12 @@ import android.os.Bundle
 import android.content.Context
 import android.content.Intent
 import androidx.activity.ComponentActivity
+import androidx.activity.SystemBarStyle
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Button
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
@@ -75,6 +77,7 @@ import ru.rudra.androidos.pa.recording.RecordingStore
 import ru.rudra.androidos.pa.reminder.ReminderScheduler
 import ru.rudra.androidos.pa.sync.SyncHooks
 import ru.rudra.androidos.pa.ui.InboxScreen
+import ru.rudra.androidos.pa.ui.PipBoyTheme
 import ru.rudra.androidos.pa.ui.ApprovalSuggestion
 import ru.rudra.androidos.pa.ui.ClarifyField
 import ru.rudra.androidos.pa.ui.PendingApproval
@@ -104,7 +107,12 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        enableEdgeToEdge()
+        // Dark Pip-Boy chrome: light status-bar icons over the near-black
+        // background (edge-to-edge without scrim).
+        enableEdgeToEdge(
+            statusBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT),
+            navigationBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT),
+        )
         requestRuntimePermissions()
         val db = PaDatabase.get(this)
         val store = RoomLocalStore(db)
@@ -124,8 +132,13 @@ class MainActivity : ComponentActivity() {
             }.onFailure { android.util.Log.e("PA_SYNC", "retention purge failed", it) }
         }.start()
         setContent {
-            MaterialTheme {
-                InboxScreenHost(db, store, deviceId)
+            PipBoyTheme {
+                Surface(
+                    modifier = Modifier.fillMaxSize(),
+                    color = MaterialTheme.colorScheme.background,
+                ) {
+                    InboxScreenHost(db, store, deviceId)
+                }
             }
         }
     }
