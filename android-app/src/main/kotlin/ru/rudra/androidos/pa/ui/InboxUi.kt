@@ -22,7 +22,6 @@ import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextField
 import androidx.compose.material3.TextButton
@@ -111,7 +110,8 @@ sealed interface UiInboxAction {
         val projectId: String? = null,
         val newProject: Boolean = false,
         val newProjectTitle: String? = null,
-        val recurring: Boolean? = null,
+        /** Recurrence period attr value ("daily"/"weekly"/"monthly"); null = not asked. */
+        val recurring: String? = null,
     ) : UiInboxAction
     data object CancelApproval : UiInboxAction
 }
@@ -269,7 +269,11 @@ private fun ApprovalPanel(
     var projectId by remember(approval.id) { mutableStateOf(approval.resolvedProjectId) }
     var newProject by remember(approval.id) { mutableStateOf(approval.resolvedNewProject) }
     var newProjectTitle by remember(approval.id) { mutableStateOf(approval.previewTitle) }
-    var recurring by remember(approval.id) { mutableStateOf(approval.suggestion?.recurring ?: false) }
+    // Recurrence: period attr value; legacy suggestion (isRecurring) defaults
+    // to weekly, otherwise "не повторять" (null).
+    var recurring by remember(approval.id) {
+        mutableStateOf(if (approval.suggestion?.recurring == true) "weekly" else null)
+    }
 
     androidx.compose.material3.AlertDialog(
         onDismissRequest = { onAction(UiInboxAction.CancelApproval) },
@@ -390,12 +394,20 @@ private fun ApprovalPanel(
                                     )
                                 }
                             }
-                            ClarifyField.RECURRING -> Row(
-                                Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            ) {
-                                Text("Повторяющееся?")
-                                Switch(checked = recurring, onCheckedChange = { recurring = it })
+                            ClarifyField.RECURRING -> ClarifyRow(label = "Повторять?") {
+                                RECURRING_OPTIONS.forEach { (value, label) ->
+                                    val selected = recurring == value
+                                    FilterChip(
+                                        selected = selected,
+                                        onClick = { recurring = value },
+                                        leadingIcon = {
+                                            if (selected) {
+                                                Text("✓", color = MaterialTheme.colorScheme.primary)
+                                            }
+                                        },
+                                        label = { Text(label) },
+                                    )
+                                }
                             }
                         }
                     }
@@ -433,6 +445,14 @@ private val KIND_OPTIONS = listOf(
     "MEETING" to "Встреча",
     "IDEA" to "Идея",
     "NOTE" to "Заметка",
+)
+
+/** Recurrence periods for the RECURRING question (attr value → label); null = no repeat. */
+private val RECURRING_OPTIONS = listOf<Pair<String?, String>>(
+    null to "Не повторять",
+    "daily" to "Каждый день",
+    "weekly" to "Каждую неделю",
+    "monthly" to "Каждый месяц",
 )
 
 /** A labelled, horizontally scrollable row of selectable chips. */

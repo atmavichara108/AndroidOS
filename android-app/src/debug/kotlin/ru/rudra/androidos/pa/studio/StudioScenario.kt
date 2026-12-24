@@ -51,8 +51,26 @@ private fun defaultBoard() = UiTaskBoardState(
     title = "Project board / Personal Assistant",
     columns = listOf(
         UiTaskColumn("TODO", "To do"),
-        UiTaskColumn("IN_PROGRESS", "In progress", listOf(UiTaskCard("task-1", "Подготовить план проекта", "AndroidOS", "Friday", "High"))),
+        UiTaskColumn(
+            "IN_PROGRESS",
+            "In progress",
+            listOf(
+                UiTaskCard(
+                    id = "task-1",
+                    title = "Подготовить план проекта",
+                    project = "AndroidOS",
+                    dueLabel = "Friday",
+                    priority = "High",
+                    projectId = "proj-androidos",
+                    recurringLabel = "каждую неделю",
+                ),
+            ),
+        ),
         UiTaskColumn("DONE", "Done"),
+    ),
+    projectOptions = listOf(
+        UiProjectOption("proj-androidos", "AndroidOS"),
+        UiProjectOption("proj-remont", "Ремонт"),
     ),
 )
 
@@ -123,6 +141,11 @@ sealed interface StudioAction {
     data object Reset : StudioAction
     data class MoveTask(val taskId: String, val targetColumnId: String) : StudioAction
     data class CompleteTask(val taskId: String) : StudioAction
+    data class OpenTaskDetail(val taskId: String) : StudioAction
+    data object CloseTaskDetail : StudioAction
+    data class DeleteTask(val taskId: String) : StudioAction
+    data class ArchiveTask(val taskId: String) : StudioAction
+    data class SetProjectFilter(val projectId: String?) : StudioAction
 }
 
 fun reduceStudio(state: StudioUiState, action: StudioAction): StudioUiState = when (action) {
@@ -209,6 +232,14 @@ fun reduceStudio(state: StudioUiState, action: StudioAction): StudioUiState = wh
     StudioAction.Reset -> state.scenario.toUiState()
     is StudioAction.MoveTask -> state.copy(board = moveTask(state.board, action.taskId, action.targetColumnId))
     is StudioAction.CompleteTask -> state.copy(dailyPlan = completePlanTask(state.dailyPlan, action.taskId))
+    is StudioAction.OpenTaskDetail -> if (
+        state.board.columns.any { column -> column.cards.any { it.id == action.taskId } }
+    ) state.copy(board = state.board.copy(openDetailId = action.taskId)) else state
+    StudioAction.CloseTaskDetail -> state.copy(board = state.board.copy(openDetailId = null))
+    is StudioAction.DeleteTask -> state.copy(board = removeBoardCard(state.board, action.taskId))
+    // ARCHIVED is hidden from the board and Today exactly like the host does.
+    is StudioAction.ArchiveTask -> state.copy(board = removeBoardCard(state.board, action.taskId))
+    is StudioAction.SetProjectFilter -> state.copy(board = state.board.copy(projectFilterId = action.projectId))
 }
 
 private fun completePlanTask(plan: UiDailyPlanState, taskId: String): UiDailyPlanState =
@@ -226,6 +257,14 @@ private fun moveTask(board: UiTaskBoardState, taskId: String, targetColumnId: St
         }
     })
 }
+
+/** Removes a card from every column; an open detail of that card closes with it. */
+private fun removeBoardCard(board: UiTaskBoardState, taskId: String): UiTaskBoardState = board.copy(
+    columns = board.columns.map { column ->
+        column.copy(cards = column.cards.filterNot { it.id == taskId })
+    },
+    openDetailId = if (board.openDetailId == taskId) null else board.openDetailId,
+)
 
 fun replayStudio(initialScenario: StudioScenario, actions: List<StudioAction>): StudioUiState =
     actions.fold(initialScenario.toUiState(), ::reduceStudio)

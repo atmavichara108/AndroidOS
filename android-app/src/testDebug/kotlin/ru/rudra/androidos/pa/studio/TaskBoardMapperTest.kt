@@ -64,4 +64,48 @@ class TaskBoardMapperTest {
         val todo = board.columns.first { it.id == "TODO" }
         assertEquals("Ремонт", todo.cards.single { it.id == "task-2" }.project)
     }
+
+    @Test fun recurringAttrMapsToHumanLabelAndProjectsFeedFilterOptions() {
+        val project = Entity(
+            id = "proj-1",
+            type = EntityType("pa", "PROJECT"),
+            schemaVersion = 1,
+            attributes = mapOf("title" to "Ремонт"),
+            provenance = emptyList(),
+            status = EntityStatus.APPROVED,
+            version = 1,
+        )
+        val task = Entity(
+            id = "task-3",
+            type = EntityType("pa", "TASK"),
+            schemaVersion = 1,
+            attributes = mapOf(
+                "title" to "Купить краску",
+                "status" to "TODO",
+                "projectId" to "proj-1",
+                "recurring" to "weekly",
+            ),
+            provenance = emptyList(),
+            status = EntityStatus.APPROVED,
+            version = 1,
+        )
+
+        val board = approvedEntitiesToTaskBoard(listOf(project, task))
+        val card = board.columns.first { it.id == "TODO" }.cards.single()
+        assertEquals("каждую неделю", card.recurringLabel)
+        assertEquals("proj-1", card.projectId)
+        assertEquals(listOf(ru.rudra.androidos.pa.ui.UiProjectOption("proj-1", "Ремонт")), board.projectOptions)
+
+        // A task without a project and without recurrence contributes neither.
+        val orphan = task.copy(
+            id = "task-4",
+            attributes = mapOf("title" to "Свободная", "status" to "TODO"),
+        )
+        val filtered = approvedEntitiesToTaskBoard(listOf(project, task, orphan))
+        assertEquals(listOf(ru.rudra.androidos.pa.ui.UiProjectOption("proj-1", "Ремонт")), filtered.projectOptions)
+        assertEquals(
+            null,
+            filtered.columns.first { it.id == "TODO" }.cards.first { it.id == "task-4" }.recurringLabel,
+        )
+    }
 }

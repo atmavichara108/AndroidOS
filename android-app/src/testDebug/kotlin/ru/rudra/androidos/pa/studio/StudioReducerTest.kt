@@ -135,4 +135,47 @@ class StudioReducerTest {
         assertEquals(initial.dailyPlan.total - 1, completed.dailyPlan.total)
         assertEquals(completed, reduceStudio(completed, StudioAction.CompleteTask("plan-2")))
     }
+
+    @Test fun openDetailIsDerivedFromBoardAndTracksStatus() {
+        val opened = reduceStudio(StudioScenario.CAPTURED.toUiState(), StudioAction.OpenTaskDetail("task-1"))
+        val detail = opened.board.openDetail()
+        assertEquals("task-1", detail?.id)
+        assertEquals("IN_PROGRESS", detail?.status)
+        assertEquals("каждую неделю", detail?.recurringLabel)
+
+        // A status chip in the detail is a MoveTask: the derived detail shows
+        // the new status on the next frame without extra bookkeeping.
+        val moved = reduceStudio(opened, StudioAction.MoveTask("task-1", "TODO"))
+        assertEquals("TODO", moved.board.openDetail()?.status)
+
+        val closed = reduceStudio(moved, StudioAction.CloseTaskDetail)
+        assertEquals(null, closed.board.openDetail())
+        assertEquals(null, reduceStudio(closed, StudioAction.OpenTaskDetail("missing")).board.openDetail())
+    }
+
+    @Test fun deleteAndArchiveRemoveCardsAndCloseTheirDetail() {
+        val opened = reduceStudio(StudioScenario.CAPTURED.toUiState(), StudioAction.OpenTaskDetail("task-1"))
+        val deleted = reduceStudio(opened, StudioAction.DeleteTask("task-1"))
+        assertTrue(deleted.board.columns.none { c -> c.cards.any { it.id == "task-1" } })
+        assertEquals(null, deleted.board.openDetail())
+        // Idempotent: a second delete changes nothing.
+        assertEquals(deleted, reduceStudio(deleted, StudioAction.DeleteTask("task-1")))
+
+        val archived = reduceStudio(opened, StudioAction.ArchiveTask("task-1"))
+        assertTrue(archived.board.columns.none { c -> c.cards.any { it.id == "task-1" } })
+        assertEquals(null, archived.board.openDetail())
+    }
+
+    @Test fun projectFilterShowsOnlyCardsOfThatProject() {
+        val initial = StudioScenario.CAPTURED.toUiState()
+        val filtered = reduceStudio(initial, StudioAction.SetProjectFilter("proj-androidos"))
+        val shownIds = filtered.board.visibleColumns().flatMap { it.cards }.map { it.id }
+        assertTrue(shownIds.contains("task-1"))
+
+        val other = reduceStudio(initial, StudioAction.SetProjectFilter("proj-remont"))
+        assertTrue(other.board.visibleColumns().all { it.cards.isEmpty() })
+
+        val cleared = reduceStudio(other, StudioAction.SetProjectFilter(null))
+        assertEquals(cleared.board.visibleColumns(), cleared.board.columns)
+    }
 }

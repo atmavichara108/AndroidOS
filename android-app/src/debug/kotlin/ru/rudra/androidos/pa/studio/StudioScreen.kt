@@ -113,6 +113,11 @@ fun StudioScreen(
             TaskBoardScreen(state.board, onAction = { action ->
                 when (action) {
                     is UiTaskBoardAction.MoveTask -> dispatch(StudioAction.MoveTask(action.taskId, action.targetColumnId))
+                    is UiTaskBoardAction.OpenTaskDetail -> dispatch(StudioAction.OpenTaskDetail(action.taskId))
+                    UiTaskBoardAction.CloseTaskDetail -> dispatch(StudioAction.CloseTaskDetail)
+                    is UiTaskBoardAction.DeleteTask -> dispatch(StudioAction.DeleteTask(action.taskId))
+                    is UiTaskBoardAction.ArchiveTask -> dispatch(StudioAction.ArchiveTask(action.taskId))
+                    is UiTaskBoardAction.SetProjectFilter -> dispatch(StudioAction.SetProjectFilter(action.projectId))
                 }
             })
             }

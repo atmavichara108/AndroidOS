@@ -252,7 +252,17 @@ private fun InboxScreenHost(
         Thread {
             ui = runCatching { toUiState(db.inboxDao().all()) }
                 .getOrElse { UiInboxState(error = it.message ?: "load failed") }
-            board = runCatching { buildTaskBoard(db) }
+            // buildTaskBoard is a pure db projection; the board's interaction
+            // fields (open detail, project filter) are UI state and must survive
+            // every reload — otherwise any background reload closes the dialog
+            // and resets the filter.
+            board = runCatching {
+                val prev = board
+                buildTaskBoard(db).copy(
+                    projectFilterId = prev.projectFilterId,
+                    openDetailId = prev.openDetailId,
+                )
+            }
                 .getOrElse { UiTaskBoardState(title = "Tasks") }
             dailyPlan = runCatching { buildDailyPlanState(db) }
                 .getOrElse { UiDailyPlanState(title = "Today") }
@@ -304,6 +314,18 @@ private fun InboxScreenHost(
                         when (action) {
                             is UiTaskBoardAction.MoveTask ->
                                 setTaskStatus(db, store, deviceId, action.taskId, action.targetColumnId) { reload() }
+                            is UiTaskBoardAction.OpenTaskDetail ->
+                                board = board.copy(openDetailId = action.taskId)
+                            UiTaskBoardAction.CloseTaskDetail ->
+                                board = board.copy(openDetailId = null)
+                            is UiTaskBoardAction.SetProjectFilter ->
+                                board = board.copy(projectFilterId = action.projectId)
+                            is UiTaskBoardAction.DeleteTask ->
+                                deleteTask(db, store, deviceId, action.taskId) { reload() }
+                            // ARCHIVED is hidden from the board/Today by buildTaskBoard;
+                            // the detail dialog closes itself (its card stops resolving).
+                            is UiTaskBoardAction.ArchiveTask ->
+                                setTaskStatus(db, store, deviceId, action.taskId, "ARCHIVED") { reload() }
                         }
                     },
                 )
@@ -616,6 +638,39 @@ private fun deleteInboxItem(
     }.start()
 }
 
+/** Entity tombstone for the board's Удалить; mirrors deleteInboxItem minus audio. */
+private fun deleteTask(
+    db: PaDatabase,
+    store: RoomLocalStore,
+    deviceId: String,
+    id: String,
+    onDone: () -> Unit,
+) {
+    Thread {
+        val now = Instant.now().toString()
+        db.runInTransaction {
+            val row = db.entityDao().byId(id)
+            db.entityDao().tombstone(id, now)
+            store.applyChange(
+                Change(
+                    id = UUID.randomUUID().toString(),
+                    entityId = id,
+                    operation = ChangeOperation.TOMBSTONE,
+                    patch = mapOf("deletedAt" to now),
+                    actorDeviceId = deviceId,
+                    baseVersion = row?.version,
+                    occurredAt = now,
+                    logicalClock = null,
+                    idempotencyKey = UUID.randomUUID().toString(),
+                    provenance = emptyList(),
+                    retentionClass = RetentionClass.PERMANENT,
+                )
+            )
+        }
+        onDone()
+    }.start()
+}
+
 private fun deleteRecordingFile(context: Context, rec: UiRecording, onDone: () -> Unit) {
     Thread {
         runCatching {
@@ -636,7 +691,9 @@ private fun approve(
     projectId: String? = null,
     newProject: Boolean = false,
     newProjectTitle: String? = null,
-    recurring: Boolean? = null,
+    // Recurrence period attr value from the clarify chips ("daily"/"weekly"/
+    // "monthly"); null = the question wasn't asked (or "не повторять").
+    recurring: String? = null,
     onDone: () -> Unit,
 ) {
     Thread {
@@ -698,7 +755,7 @@ private fun approve(
                 if (kind in KIND_START_KEYS) put("startsAt", triggerAt)
                 if (kind == "TASK") {
                     attachProjectId?.let { put("projectId", it) }
-                    if (recurring == true) put("recurring", "true")
+                    recurring?.takeIf { it.isNotBlank() }?.let { put("recurring", it) }
                     // New tasks start in the TODO kanban column.
                     put("status", "TODO")
                     // Rule-first priority from urgency cues in the text.

@@ -1,5 +1,6 @@
 package ru.rudra.androidos.pa.ui
 
+import ru.rudra.androidos.pa.domain.intent.RecurrenceRule
 import ru.rudra.androidos.pa.domain.model.Entity
 
 /** Maps approved domain entities into the presentation board without persistence concerns. */
@@ -21,7 +22,7 @@ fun approvedEntitiesToTaskBoard(
         .mapNotNull { p -> p.attributes["title"]?.let { p.id to it } }
         .toMap()
 
-    entities
+    val rows = entities
         .asSequence()
         .filter { it.status.name == "APPROVED" && it.type.name == "TASK" }
         .map { entity ->
@@ -34,12 +35,22 @@ fun approvedEntitiesToTaskBoard(
                 project = projectRef?.let { projectTitleById[it] ?: it },
                 dueLabel = attrs["dueAt"],
                 priority = attrs["priority"],
+                projectId = projectRef,
+                recurringLabel = RecurrenceRule.parse(attrs["recurring"])?.period?.labelRu,
             )
         }
-        .forEach { (status, card) ->
-            val index = columns.indexOfFirst { it.id == status }.let { if (it >= 0) it else 0 }
-            columns[index] = columns[index].copy(cards = columns[index].cards + card)
-        }
+        .toList()
 
-    return UiTaskBoardState(title = title, columns = columns)
+    rows.forEach { (status, card) ->
+        val index = columns.indexOfFirst { it.id == status }.let { if (it >= 0) it else 0 }
+        columns[index] = columns[index].copy(cards = columns[index].cards + card)
+    }
+
+    // Filter chips: distinct projects actually present on the board, labels
+    // resolved the same way the cards are.
+    val projectOptions = rows.mapNotNull { (_, card) ->
+        card.projectId?.let { it to (card.project ?: it) }
+    }.distinctBy { it.first }.map { (id, label) -> UiProjectOption(id, label) }
+
+    return UiTaskBoardState(title = title, columns = columns, projectOptions = projectOptions)
 }
