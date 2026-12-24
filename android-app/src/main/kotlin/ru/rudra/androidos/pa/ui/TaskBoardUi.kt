@@ -86,8 +86,10 @@ fun TaskBoardScreen(
                         }
                         column.cards.forEach { task ->
                             TaskCard(task)
+                            // No horizontalScroll here: this Row is measured
+                            // inside the board's own horizontal scroller, and a
+                            // nested one would get infinite max width (crash).
                             Row(
-                                Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
                                 horizontalArrangement = Arrangement.spacedBy(6.dp),
                             ) {
                                 state.columns.filter { it.id != column.id }.forEach { target ->
