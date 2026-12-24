@@ -65,6 +65,7 @@ import ru.rudra.androidos.pa.domain.intent.ProjectAttachment
 import ru.rudra.androidos.pa.domain.intent.ProjectInfo
 import ru.rudra.androidos.pa.domain.intent.ProjectResolver
 import ru.rudra.androidos.pa.domain.intent.ReminderDecision
+import ru.rudra.androidos.pa.domain.intent.RecurrenceRule
 import ru.rudra.androidos.pa.domain.intent.ReminderPlanner
 import ru.rudra.androidos.pa.domain.port.TranscriberResult
 import ru.rudra.androidos.pa.domain.statemachine.CaptureState
@@ -1043,6 +1044,52 @@ private fun setTaskStatus(
                             retentionClass = RetentionClass.PERMANENT,
                         )
                     )
+                }
+                // A recurring task that reaches DONE immediately spawns its next
+                // occurrence: same attributes, status TODO, due date advanced by
+                // the rule's period. The completed one stays in DONE as history.
+                if (newStatus == "DONE" && row.type == "TASK") {
+                    RecurrenceRule.parse(attrs.optString("recurring"))?.let { rule ->
+                        val nextAttrs = org.json.JSONObject(attrs.toString())
+                        nextAttrs.put("status", "TODO")
+                        nextAttrs.put("dueAt", rule.nextDue(java.time.LocalDate.now()).toString())
+                        nextAttrs.put("recurring", rule.toAttrValue())
+                        val nextId = UUID.randomUUID().toString()
+                        val spawnNow = Instant.now().toString()
+                        db.runInTransaction {
+                            db.entityDao().insert(
+                                EntityRow(
+                                    id = nextId,
+                                    type = "TASK",
+                                    schemaVersion = 1,
+                                    attributesJson = nextAttrs.toString(),
+                                    status = "APPROVED",
+                                    version = 1,
+                                    deletedAt = null,
+                                )
+                            )
+                            store.applyChange(
+                                Change(
+                                    id = UUID.randomUUID().toString(),
+                                    entityId = nextId,
+                                    operation = ChangeOperation.CREATE,
+                                    patch = mapOf(
+                                        "kind" to "TASK",
+                                        "title" to nextAttrs.optString("title"),
+                                        "status" to "APPROVED",
+                                    ),
+                                    actorDeviceId = deviceId,
+                                    baseVersion = null,
+                                    occurredAt = spawnNow,
+                                    logicalClock = null,
+                                    idempotencyKey = UUID.randomUUID().toString(),
+                                    provenance = emptyList(),
+                                    retentionClass = RetentionClass.PERMANENT,
+                                )
+                            )
+                        }
+                        android.util.Log.i("PA_APPROVE", "recurring task spawned next $nextId (${rule.toAttrValue()})")
+                    }
                 }
             }
         } catch (e: Exception) {
