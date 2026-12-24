@@ -59,7 +59,7 @@ class SystemCalendarSink(private val context: Context) : CalendarSink {
                 if (event.allDay) {
                     // All-day entries are UTC midnights by CalendarContract
                     // convention; the day view shows them without a clock time.
-                    put(CalendarContract.Events.IS_ALLDAY, 1)
+                    put(CalendarContract.Events.ALL_DAY, 1)
                     put(CalendarContract.Events.EVENT_TIMEZONE, java.util.TimeZone.getTimeZone("UTC").id)
                 } else {
                     put(CalendarContract.Events.EVENT_TIMEZONE, java.util.TimeZone.getDefault().id)

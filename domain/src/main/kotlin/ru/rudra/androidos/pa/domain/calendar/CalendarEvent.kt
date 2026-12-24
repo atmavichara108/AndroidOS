@@ -53,8 +53,8 @@ object CalendarEventPlanner {
     fun allDay(title: String, date: LocalDate, location: String? = null): CalendarEvent =
         CalendarEvent(
             title = title,
-            startsAt = date.atStartOfDay(ZoneOffset.UTC).toString(),
-            endsAt = date.plusDays(1).atStartOfDay(ZoneOffset.UTC).toString(),
+            startsAt = date.atStartOfDay(ZoneOffset.UTC).toInstant().toString(),
+            endsAt = date.plusDays(1).atStartOfDay(ZoneOffset.UTC).toInstant().toString(),
             location = location,
             allDay = true,
         )
