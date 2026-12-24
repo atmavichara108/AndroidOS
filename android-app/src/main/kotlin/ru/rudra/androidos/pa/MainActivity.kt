@@ -1133,7 +1133,13 @@ private fun setTaskStatus(
                     RecurrenceRule.parse(attrs.optString("recurring"))?.let { rule ->
                         val nextAttrs = org.json.JSONObject(attrs.toString())
                         nextAttrs.put("status", "TODO")
-                        nextAttrs.put("dueAt", rule.nextDue(java.time.LocalDate.now()).toString())
+                        // The recurrence anchor is the occurrence's own dueAt,
+                        // not the completion date: a task done late must not
+                        // drift the whole series forward (register M-8).
+                        val anchor = attrs.optString("dueAt").takeIf(String::isNotBlank)
+                            ?.let { d -> runCatching { java.time.LocalDate.parse(d) }.getOrNull() }
+                            ?: java.time.LocalDate.now()
+                        nextAttrs.put("dueAt", rule.nextDue(anchor).toString())
                         nextAttrs.put("recurring", rule.toAttrValue())
                         val nextId = UUID.randomUUID().toString()
                         val spawnNow = Instant.now().toString()

@@ -2,6 +2,7 @@ package ru.rudra.androidos.pa.domain.calendar
 
 import java.time.Duration
 import java.time.Instant
+import java.time.LocalDate
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNull
@@ -38,5 +39,21 @@ class CalendarEventPlannerTest {
     fun `instant is preserved as iso string`() {
         val minutes = CalendarEventPlanner.single("X", "2026-01-02T03:04:05Z")
         assertEquals(Instant.parse("2026-01-02T03:04:05Z").toString(), minutes.startsAt)
+    }
+
+    @Test
+    fun `allDay spans exactly its own date in UTC midnights`() {
+        val event = CalendarEventPlanner.allDay("Купить краску", LocalDate.parse("2026-12-25"))
+        assertEquals("Купить краску", event.title)
+        assertEquals("2026-12-25T00:00:00Z", event.startsAt)
+        assertEquals("2026-12-26T00:00:00Z", event.endsAt)
+        assertEquals(true, event.allDay)
+        assertNull(event.location)
+    }
+
+    @Test
+    fun `allDay location is carried through`() {
+        val event = CalendarEventPlanner.allDay("Доставка", LocalDate.parse("2026-12-25"), "Дом")
+        assertEquals("Дом", event.location)
     }
 }

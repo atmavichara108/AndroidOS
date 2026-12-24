@@ -56,7 +56,14 @@ class SystemCalendarSink(private val context: Context) : CalendarSink {
                 put(CalendarContract.Events.TITLE, event.title)
                 put(CalendarContract.Events.DTSTART, startMillis)
                 put(CalendarContract.Events.DTEND, endMillis)
-                put(CalendarContract.Events.EVENT_TIMEZONE, java.util.TimeZone.getDefault().id)
+                if (event.allDay) {
+                    // All-day entries are UTC midnights by CalendarContract
+                    // convention; the day view shows them without a clock time.
+                    put(CalendarContract.Events.IS_ALLDAY, 1)
+                    put(CalendarContract.Events.EVENT_TIMEZONE, java.util.TimeZone.getTimeZone("UTC").id)
+                } else {
+                    put(CalendarContract.Events.EVENT_TIMEZONE, java.util.TimeZone.getDefault().id)
+                }
                 event.location?.let { put(CalendarContract.Events.EVENT_LOCATION, it) }
             }
 
@@ -64,7 +71,9 @@ class SystemCalendarSink(private val context: Context) : CalendarSink {
                 ?: return CalendarWriteResult.Error("calendar provider rejected the event")
 
             val eventId = ContentUris.parseId(uri).toString()
-            addReminder(eventId)
+            // An all-day deadline needs no 10-minutes-before alert (that would
+            // ring at 23:50 the night before); only timed events remind.
+            if (!event.allDay) addReminder(eventId)
             Log.i(TAG, "wrote event $eventId '${event.title}' at ${event.startsAt}")
             CalendarWriteResult.Ok(eventId)
         } catch (e: SecurityException) {

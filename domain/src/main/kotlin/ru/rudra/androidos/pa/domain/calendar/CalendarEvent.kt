@@ -2,6 +2,8 @@ package ru.rudra.androidos.pa.domain.calendar
 
 import java.time.Duration
 import java.time.Instant
+import java.time.LocalDate
+import java.time.ZoneOffset
 
 /**
  * A time-scoped entity projected for a calendar (docs/roadmap.md: personal
@@ -18,6 +20,7 @@ data class CalendarEvent(
     val endsAt: String? = null,
     val location: String? = null,
     val description: String? = null,
+    val allDay: Boolean = false,
 )
 
 object CalendarEventPlanner {
@@ -40,4 +43,19 @@ object CalendarEventPlanner {
             location = location,
         )
     }
+
+    /**
+     * Builds the calendar projection for a date-only deadline (e.g. a
+     * task's dueAt): an all-day entry spanning [date] itself. All-day
+     * boundaries are UTC midnights per the CalendarContract convention; the
+     * sink sets the provider's IS_ALLDAY flag, so no clock time is shown.
+     */
+    fun allDay(title: String, date: LocalDate, location: String? = null): CalendarEvent =
+        CalendarEvent(
+            title = title,
+            startsAt = date.atStartOfDay(ZoneOffset.UTC).toString(),
+            endsAt = date.plusDays(1).atStartOfDay(ZoneOffset.UTC).toString(),
+            location = location,
+            allDay = true,
+        )
 }
