@@ -3,6 +3,8 @@ package ru.rudra.androidos.pa.studio
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import ru.rudra.androidos.pa.ui.UiProjectSummary
+import ru.rudra.androidos.pa.ui.projectsFromBoard
 
 class StudioReducerTest {
     @Test fun approvalsAreIdempotent() {
@@ -171,11 +173,67 @@ class StudioReducerTest {
         val filtered = reduceStudio(initial, StudioAction.SetProjectFilter("proj-androidos"))
         val shownIds = filtered.board.visibleColumns().flatMap { it.cards }.map { it.id }
         assertTrue(shownIds.contains("task-1"))
+        assertTrue("task-2" !in shownIds)
+        assertTrue("task-4" !in shownIds)
 
         val other = reduceStudio(initial, StudioAction.SetProjectFilter("proj-remont"))
-        assertTrue(other.board.visibleColumns().all { it.cards.isEmpty() })
+        assertEquals(listOf("task-2"), other.board.visibleColumns().flatMap { it.cards }.map { it.id })
 
         val cleared = reduceStudio(other, StudioAction.SetProjectFilter(null))
         assertEquals(cleared.board.visibleColumns(), cleared.board.columns)
+    }
+
+    @Test fun projectsWindowDerivesFromBoardAndCounts() {
+        val state = StudioScenario.CAPTURED.toUiState()
+        val projects = projectsFromBoard(state.board, state.projectsMeta)
+        assertEquals(
+            listOf("proj-androidos", "proj-remont", UiProjectSummary.UNASSIGNED_ID),
+            projects.summaries.map { it.id },
+        )
+        // Meta survives derivation: label comes from keep, summaries from board.
+        assertEquals("Демо-календарь", projects.calendarLabel)
+
+        val androidos = projects.summaries.first { it.id == "proj-androidos" }
+        assertEquals(2, androidos.tasks.size)
+        assertEquals(1, androidos.inProgressCount)
+        assertEquals(1, androidos.doneCount)
+        assertEquals(1, androidos.openCount)
+        assertEquals(0, androidos.todoCount)
+
+        val unassigned = projects.summaries.first { it.id == UiProjectSummary.UNASSIGNED_ID }
+        assertEquals(listOf("task-4"), unassigned.tasks.map { it.id })
+        assertEquals("Без проекта", unassigned.title)
+    }
+
+    @Test fun projectDetailTracksBoardMovesWithoutItsOwnStore() {
+        fun projects(s: StudioUiState) = projectsFromBoard(s.board, s.projectsMeta)
+
+        var state = reduceStudio(StudioScenario.CAPTURED.toUiState(), StudioAction.OpenProject("proj-remont"))
+        assertEquals(listOf("task-2"), projects(state).openProject()?.tasks?.map { it.id })
+        assertEquals("TODO", projects(state).openProject()?.tasks?.single()?.status)
+
+        // A status change made through the project detail is the board's
+        // MoveTask: the derived detail and counts follow it on the next frame.
+        state = reduceStudio(state, StudioAction.MoveTask("task-2", "DONE"))
+        assertEquals("DONE", projects(state).openProject()?.tasks?.single()?.status)
+        val remont = projects(state).summaries.first { it.id == "proj-remont" }
+        assertEquals(0, remont.todoCount)
+        assertEquals(1, remont.doneCount)
+
+        // Deleting the open project's only task closes the detail by derivation.
+        state = reduceStudio(state, StudioAction.DeleteTask("task-2"))
+        assertEquals(listOf(UiProjectSummary("proj-remont", "Ремонт")), projects(state).summaries.filter { it.id == "proj-remont" })
+
+        state = reduceStudio(state, StudioAction.CloseProject)
+        assertEquals(null, projects(state).openProject())
+        assertEquals(state, reduceStudio(state, StudioAction.OpenProject("missing")))
+    }
+
+    @Test fun calendarNoteFlowsThroughProjectsMeta() {
+        val state = StudioScenario.CAPTURED.toUiState()
+        val noted = reduceStudio(state, StudioAction.AddToCalendar("task-2"))
+        assertTrue(noted.projectsMeta.calendarNote.orEmpty().contains("task-2"))
+        assertEquals("Демо-календарь", noted.projectsMeta.calendarLabel)
+        assertEquals(null, reduceStudio(noted, StudioAction.DismissNote).projectsMeta.calendarNote)
     }
 }

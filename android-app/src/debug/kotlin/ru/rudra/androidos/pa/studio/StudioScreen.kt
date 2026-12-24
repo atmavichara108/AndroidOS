@@ -8,11 +8,13 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
@@ -29,9 +31,12 @@ import ru.rudra.androidos.pa.ui.InboxScreen
 import ru.rudra.androidos.pa.ui.UiDailyPlanAction
 import ru.rudra.androidos.pa.ui.UiInboxAction
 import ru.rudra.androidos.pa.ui.UiRecording
+import ru.rudra.androidos.pa.ui.ProjectsScreen
 import ru.rudra.androidos.pa.ui.TaskBoardScreen
 import ru.rudra.androidos.pa.ui.UiTaskBoardAction
+import ru.rudra.androidos.pa.ui.UiProjectsAction
 import ru.rudra.androidos.pa.ui.pipBoyColorScheme
+import ru.rudra.androidos.pa.ui.projectsFromBoard
 
 /**
  * Embedded UI lab. It deliberately has no Android, Room, microphone or alarm side effects.
@@ -46,6 +51,10 @@ fun StudioScreen(
     var actions by remember(initialScenario) { mutableStateOf(emptyList<StudioAction>()) }
     var dark by remember { mutableStateOf(true) }
     var inspector by remember { mutableStateOf(true) }
+    // Which lab surface is on stage: stacked screens made everything below
+    // InboxScreen unreachable (Inbox fills the full column height), so the
+    // lab now shows one screen per tab, like the production nav row.
+    var labTab by remember { mutableStateOf("INBOX") }
     fun dispatch(action: StudioAction) {
         state = reduceStudio(state, action)
         actions = actions + action
@@ -81,6 +90,32 @@ fun StudioScreen(
                 OutlinedButton(onClick = { dark = !dark }) { Text(if (dark) "Light theme" else "Pip-Boy theme") }
                 OutlinedButton(onClick = { inspector = !inspector }) { Text("Inspector") }
             }
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                listOf(
+                    "INBOX" to "Inbox",
+                    "PLAN" to "Today",
+                    "BOARD" to "Board",
+                    "PROJECTS" to "Projects",
+                ).forEach { (id, label) ->
+                    FilterChip(
+                        selected = labTab == id,
+                        onClick = { labTab = id },
+                        leadingIcon = { if (labTab == id) Text("✓") },
+                        label = { Text(label) },
+                    )
+                }
+            }
+            when (labTab) {
+                "INBOX" -> {
+                // Bounded scroll box first: InboxScreen fills the whole tab
+                // height, so anything placed after it would be clipped.
+                Column(
+                    Modifier.heightIn(max = 260.dp).verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    if (inspector) InspectorPanel(state, actions)
+                    SyncPanel(state.sync) { action -> dispatch(action) }
+                }
             InboxScreen(state = state.toUiInboxState(), onAction = { uiAction ->
                 when (uiAction) {
                     is UiInboxAction.ApproveTask -> dispatch(StudioAction.Approve(uiAction.id, "task"))
@@ -103,13 +138,15 @@ fun StudioScreen(
                     UiRecording("/simulated/long-rec.m4a", "09-25 09:30", 1_048_576),
                 ),
             )
-            if (inspector) InspectorPanel(state, actions)
-            SyncPanel(state.sync) { action -> dispatch(action) }
+                }
+                "PLAN" -> LabScroll {
             DailyPlanScreen(state.dailyPlan, onAction = { action ->
                 when (action) {
                     is UiDailyPlanAction.CompleteTask -> dispatch(StudioAction.CompleteTask(action.id))
                 }
             })
+                }
+                "BOARD" -> LabScroll {
             TaskBoardScreen(state.board, onAction = { action ->
                 when (action) {
                     is UiTaskBoardAction.MoveTask -> dispatch(StudioAction.MoveTask(action.taskId, action.targetColumnId))
@@ -120,10 +157,45 @@ fun StudioScreen(
                     is UiTaskBoardAction.SetProjectFilter -> dispatch(StudioAction.SetProjectFilter(action.projectId))
                 }
             })
+                }
+                "PROJECTS" -> LabScroll {
+            ProjectsScreen(
+                state = projectsFromBoard(state.board, state.projectsMeta),
+                onTaskAction = { action ->
+                    when (action) {
+                        is UiTaskBoardAction.MoveTask -> dispatch(StudioAction.MoveTask(action.taskId, action.targetColumnId))
+                        is UiTaskBoardAction.OpenTaskDetail -> dispatch(StudioAction.OpenTaskDetail(action.taskId))
+                        UiTaskBoardAction.CloseTaskDetail -> dispatch(StudioAction.CloseTaskDetail)
+                        is UiTaskBoardAction.DeleteTask -> dispatch(StudioAction.DeleteTask(action.taskId))
+                        is UiTaskBoardAction.ArchiveTask -> dispatch(StudioAction.ArchiveTask(action.taskId))
+                        is UiTaskBoardAction.SetProjectFilter -> dispatch(StudioAction.SetProjectFilter(action.projectId))
+                    }
+                },
+                onAction = { action ->
+                    when (action) {
+                        is UiProjectsAction.OpenProject -> dispatch(StudioAction.OpenProject(action.projectId))
+                        UiProjectsAction.CloseProject -> dispatch(StudioAction.CloseProject)
+                        is UiProjectsAction.AddToCalendar -> dispatch(StudioAction.AddToCalendar(action.taskId))
+                        UiProjectsAction.DismissNote -> dispatch(StudioAction.DismissNote)
+                    }
+                },
+            )
+                }
+            }
             }
         }
     }
     }
+}
+
+@Composable
+private fun LabScroll(content: @Composable () -> Unit) {
+    // Planner/board/projects screens don't scroll themselves (the production
+    // host wraps them in one scroll container), so the lab's tab provides it.
+    Column(
+        Modifier.verticalScroll(rememberScrollState()),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) { content() }
 }
 
 @Composable

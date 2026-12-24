@@ -13,6 +13,8 @@ import ru.rudra.androidos.pa.ui.UiTaskBoardAction
 import ru.rudra.androidos.pa.ui.UiTaskBoardState
 import ru.rudra.androidos.pa.ui.UiTaskCard
 import ru.rudra.androidos.pa.ui.UiTaskColumn
+import ru.rudra.androidos.pa.ui.UiProjectsState
+import ru.rudra.androidos.pa.ui.projectsFromBoard
 
 /** Synthetic, side-effect-free data used by the embedded UI laboratory. */
 enum class StudioScenario(val title: String, val description: String) {
@@ -36,6 +38,8 @@ data class StudioUiState(
     val sync: StudioSyncState = StudioSyncState(),
     val board: UiTaskBoardState = defaultBoard(),
     val dailyPlan: UiDailyPlanState = defaultDailyPlan(),
+    // Interaction meta for the projects window; summaries derive from board.
+    val projectsMeta: UiProjectsState = UiProjectsState(calendarLabel = "Демо-календарь"),
 ) {
     fun toUiInboxState(): UiInboxState = UiInboxState(
         items = items.map { item ->
@@ -50,7 +54,25 @@ data class StudioUiState(
 private fun defaultBoard() = UiTaskBoardState(
     title = "Project board / Personal Assistant",
     columns = listOf(
-        UiTaskColumn("TODO", "To do"),
+        UiTaskColumn(
+            "TODO",
+            "To do",
+            listOf(
+                UiTaskCard(
+                    id = "task-2",
+                    title = "Купить краску",
+                    project = "Ремонт",
+                    dueLabel = "30.12",
+                    priority = "HIGH",
+                    projectId = "proj-remont",
+                ),
+                UiTaskCard(
+                    id = "task-4",
+                    title = "Прочитать статью про Compose",
+                    projectId = null,
+                ),
+            ),
+        ),
         UiTaskColumn(
             "IN_PROGRESS",
             "In progress",
@@ -66,7 +88,19 @@ private fun defaultBoard() = UiTaskBoardState(
                 ),
             ),
         ),
-        UiTaskColumn("DONE", "Done"),
+        UiTaskColumn(
+            "DONE",
+            "Done",
+            listOf(
+                UiTaskCard(
+                    id = "task-3",
+                    title = "Собрать релиз",
+                    project = "AndroidOS",
+                    priority = "MEDIUM",
+                    projectId = "proj-androidos",
+                ),
+            ),
+        ),
     ),
     projectOptions = listOf(
         UiProjectOption("proj-androidos", "AndroidOS"),
@@ -146,6 +180,10 @@ sealed interface StudioAction {
     data class DeleteTask(val taskId: String) : StudioAction
     data class ArchiveTask(val taskId: String) : StudioAction
     data class SetProjectFilter(val projectId: String?) : StudioAction
+    data class OpenProject(val projectId: String) : StudioAction
+    data object CloseProject : StudioAction
+    data class AddToCalendar(val taskId: String) : StudioAction
+    data object DismissNote : StudioAction
 }
 
 fun reduceStudio(state: StudioUiState, action: StudioAction): StudioUiState = when (action) {
@@ -240,6 +278,14 @@ fun reduceStudio(state: StudioUiState, action: StudioAction): StudioUiState = wh
     // ARCHIVED is hidden from the board and Today exactly like the host does.
     is StudioAction.ArchiveTask -> state.copy(board = removeBoardCard(state.board, action.taskId))
     is StudioAction.SetProjectFilter -> state.copy(board = state.board.copy(projectFilterId = action.projectId))
+    is StudioAction.OpenProject -> if (
+        projectsFromBoard(state.board, state.projectsMeta).summaries.any { it.id == action.projectId }
+    ) state.copy(projectsMeta = state.projectsMeta.copy(openProjectId = action.projectId)) else state
+    StudioAction.CloseProject -> state.copy(projectsMeta = state.projectsMeta.copy(openProjectId = null))
+    is StudioAction.AddToCalendar -> state.copy(
+        projectsMeta = state.projectsMeta.copy(calendarNote = "→ календарь: «${action.taskId}» добавлено"),
+    )
+    StudioAction.DismissNote -> state.copy(projectsMeta = state.projectsMeta.copy(calendarNote = null))
 }
 
 private fun completePlanTask(plan: UiDailyPlanState, taskId: String): UiDailyPlanState =

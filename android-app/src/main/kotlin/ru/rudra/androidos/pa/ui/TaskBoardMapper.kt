@@ -46,11 +46,14 @@ fun approvedEntitiesToTaskBoard(
         columns[index] = columns[index].copy(cards = columns[index].cards + card)
     }
 
-    // Filter chips: distinct projects actually present on the board, labels
-    // resolved the same way the cards are.
-    val projectOptions = rows.mapNotNull { (_, card) ->
-        card.projectId?.let { it to (card.project ?: it) }
-    }.distinctBy { it.first }.map { (id, label) -> UiProjectOption(id, label) }
+    // Filter chips / projects window: every approved PROJECT (even with zero
+    // tasks — an empty project must still be visible), plus project ids on
+    // cards that no PROJECT entity resolves (raw-id label from the card).
+    val optionsById = LinkedHashMap(projectTitleById)
+    rows.forEach { (_, card) ->
+        card.projectId?.let { pid -> optionsById.putIfAbsent(pid, card.project ?: pid) }
+    }
+    val projectOptions = optionsById.map { (id, label) -> UiProjectOption(id, label) }
 
     return UiTaskBoardState(title = title, columns = columns, projectOptions = projectOptions)
 }

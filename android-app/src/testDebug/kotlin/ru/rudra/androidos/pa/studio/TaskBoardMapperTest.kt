@@ -96,13 +96,29 @@ class TaskBoardMapperTest {
         assertEquals("proj-1", card.projectId)
         assertEquals(listOf(ru.rudra.androidos.pa.ui.UiProjectOption("proj-1", "Ремонт")), board.projectOptions)
 
-        // A task without a project and without recurrence contributes neither.
+        // A task without a project and without recurrence contributes neither;
+        // a PROJECT with zero tasks still appears (the projects window shows it).
         val orphan = task.copy(
             id = "task-4",
             attributes = mapOf("title" to "Свободная", "status" to "TODO"),
         )
-        val filtered = approvedEntitiesToTaskBoard(listOf(project, task, orphan))
-        assertEquals(listOf(ru.rudra.androidos.pa.ui.UiProjectOption("proj-1", "Ремонт")), filtered.projectOptions)
+        val emptyProject = Entity(
+            id = "proj-2",
+            type = EntityType("pa", "PROJECT"),
+            schemaVersion = 1,
+            attributes = mapOf("title" to "Свободные"),
+            provenance = emptyList(),
+            status = EntityStatus.APPROVED,
+            version = 1,
+        )
+        val filtered = approvedEntitiesToTaskBoard(listOf(project, emptyProject, task, orphan))
+        assertEquals(
+            listOf(
+                ru.rudra.androidos.pa.ui.UiProjectOption("proj-1", "Ремонт"),
+                ru.rudra.androidos.pa.ui.UiProjectOption("proj-2", "Свободные"),
+            ),
+            filtered.projectOptions,
+        )
         assertEquals(
             null,
             filtered.columns.first { it.id == "TODO" }.cards.first { it.id == "task-4" }.recurringLabel,
