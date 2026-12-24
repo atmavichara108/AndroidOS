@@ -94,6 +94,10 @@ import ru.rudra.androidos.pa.ui.DailyPlanScreen
 import ru.rudra.androidos.pa.ui.UiDailyPlanState
 import ru.rudra.androidos.pa.ui.UiDailyPlanAction
 import ru.rudra.androidos.pa.ui.dailyPlanToUiState
+import ru.rudra.androidos.pa.ui.ProjectsScreen
+import ru.rudra.androidos.pa.ui.UiProjectsState
+import ru.rudra.androidos.pa.ui.UiProjectsAction
+import ru.rudra.androidos.pa.ui.projectsFromBoard
 import ru.rudra.androidos.pa.domain.plan.DailyPlanItem
 import ru.rudra.androidos.pa.domain.plan.DailyPlanner
 import java.io.File
@@ -179,6 +183,7 @@ private fun InboxScreenHost(
     var ui by remember { mutableStateOf(UiInboxState(isLoading = true)) }
     var board by remember { mutableStateOf(UiTaskBoardState(title = "Approved tasks")) }
     var dailyPlan by remember { mutableStateOf(UiDailyPlanState(title = "Today")) }
+    var projects by remember { mutableStateOf(UiProjectsState()) }
     var selectedScreen by remember { mutableStateOf("INBOX") }
     var recordings by remember { mutableStateOf(emptyList<UiRecording>()) }
     val captureState by RecordingBus.state.collectAsState()
@@ -266,6 +271,40 @@ private fun InboxScreenHost(
                 .getOrElse { UiTaskBoardState(title = "Tasks") }
             dailyPlan = runCatching { buildDailyPlanState(db) }
                 .getOrElse { UiDailyPlanState(title = "Today") }
+            // The projects window derives from the board; keep carries the
+            // interaction meta (open project, calendar label/note) across
+            // reloads, the same rule as the board's openDetailId above.
+            projects = runCatching {
+                val label = ru.rudra.androidos.pa.calendar.SystemCalendarSink(context).previewLabel()
+                projectsFromBoard(board, projects).copy(calendarLabel = label)
+            }
+                .getOrElse { projects }
+        }.start()
+    }
+
+    fun addTaskToCalendar(taskId: String) {
+        Thread {
+            val row = runCatching { db.entityDao().byId(taskId) }.getOrNull()
+            // Only TASK rows carry a due date; a missing row means already
+            // deleted (idempotent re-press).
+            if (row == null || row.type != "TASK") return@Thread
+            val attrs = runCatching { org.json.JSONObject(row.attributesJson) }
+                .getOrElse { org.json.JSONObject() }
+            val due = attrs.optString("dueAt").takeIf(String::isNotBlank)
+                ?.let { d -> runCatching { java.time.LocalDate.parse(d) }.getOrNull() }
+                ?: java.time.LocalDate.now()
+            val title = attrs.optString("title").ifBlank { "Untitled task" }
+            val result = ru.rudra.androidos.pa.calendar.SystemCalendarSink(context)
+                .write(ru.rudra.androidos.pa.domain.calendar.CalendarEventPlanner.allDay(title, due))
+            projects = projects.copy(
+                calendarNote = when (result) {
+                    is ru.rudra.androidos.pa.domain.port.CalendarWriteResult.Ok -> "→ календарь: добавлено"
+                    is ru.rudra.androidos.pa.domain.port.CalendarWriteResult.Unavailable ->
+                        "→ календарь недоступен: ${result.reason}"
+                    is ru.rudra.androidos.pa.domain.port.CalendarWriteResult.Error ->
+                        "→ ошибка календаря: ${result.reason}"
+                },
+            )
         }.start()
     }
 
@@ -288,6 +327,7 @@ private fun InboxScreenHost(
             NavButton("INBOX", "Inbox")
             NavButton("TODAY", "Today")
             NavButton("TASKS", "Tasks")
+            NavButton("PROJECTS", "Projects")
             Spacer(Modifier.weight(1f))
             val studioIntent = remember(context) {
                 Intent().setComponent(
@@ -338,6 +378,40 @@ private fun InboxScreenHost(
                         when (action) {
                             is UiDailyPlanAction.CompleteTask ->
                                 setTaskStatus(db, store, deviceId, action.id, "DONE") { reload() }
+                        }
+                    },
+                )
+            }
+        } else if (selectedScreen == "PROJECTS") {
+            Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) {
+                ProjectsScreen(
+                    state = projects,
+                    onTaskAction = { action ->
+                        // The same handlers the board uses: one move/delete
+                        // applies to both windows because both derive from db.
+                        when (action) {
+                            is UiTaskBoardAction.MoveTask ->
+                                setTaskStatus(db, store, deviceId, action.taskId, action.targetColumnId) { reload() }
+                            is UiTaskBoardAction.DeleteTask ->
+                                deleteTask(db, store, deviceId, action.taskId) { reload() }
+                            // ARCHIVED cards vanish from the board on reload;
+                            // the projects window derives from the board, so the
+                            // same reload removes them here.
+                            is UiTaskBoardAction.ArchiveTask ->
+                                setTaskStatus(db, store, deviceId, action.taskId, "ARCHIVED") { reload() }
+                            else -> {}
+                        }
+                    },
+                    onAction = { action ->
+                        when (action) {
+                            is UiProjectsAction.OpenProject ->
+                                projects = projects.copy(openProjectId = action.projectId)
+                            UiProjectsAction.CloseProject ->
+                                projects = projects.copy(openProjectId = null)
+                            UiProjectsAction.DismissNote ->
+                                projects = projects.copy(calendarNote = null)
+                            is UiProjectsAction.AddToCalendar ->
+                                addTaskToCalendar(action.taskId)
                         }
                     },
                 )
