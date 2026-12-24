@@ -31,6 +31,7 @@ import ru.rudra.androidos.pa.ui.UiInboxAction
 import ru.rudra.androidos.pa.ui.UiRecording
 import ru.rudra.androidos.pa.ui.TaskBoardScreen
 import ru.rudra.androidos.pa.ui.UiTaskBoardAction
+import ru.rudra.androidos.pa.ui.pipBoyColorScheme
 
 /**
  * Embedded UI lab. It deliberately has no Android, Room, microphone or alarm side effects.
@@ -50,11 +51,9 @@ fun StudioScreen(
         actions = actions + action
     }
 
-    MaterialTheme(colorScheme = if (dark) androidx.compose.material3.darkColorScheme(
-        primary = androidx.compose.ui.graphics.Color(0xffa6ef79),
-        background = androidx.compose.ui.graphics.Color(0xff0b160c),
-        surface = androidx.compose.ui.graphics.Color(0xff0b160c),
-    ) else androidx.compose.material3.lightColorScheme()) {
+    // Lab chrome only: the embedded production screens carry their own
+    // PipBoyTheme, so the preview keeps the production look in both modes.
+    MaterialTheme(colorScheme = if (dark) pipBoyColorScheme() else androidx.compose.material3.lightColorScheme()) {
     Surface(modifier = modifier) {
         Column(Modifier.fillMaxSize().padding(16.dp)) {
             FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(16.dp)) {

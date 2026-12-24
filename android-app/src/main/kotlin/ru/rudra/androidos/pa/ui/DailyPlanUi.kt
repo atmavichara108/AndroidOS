@@ -1,17 +1,23 @@
 package ru.rudra.androidos.pa.ui
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
 
 data class UiPlanItem(
@@ -54,18 +60,38 @@ fun DailyPlanScreen(
     onAction: (UiDailyPlanAction) -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
+    PipBoyTheme {
+    Surface(Modifier.fillMaxWidth(), color = MaterialTheme.colorScheme.background) {
     Column(modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Column {
-            Text(state.title, style = MaterialTheme.typography.titleLarge)
-            state.subtitle?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
+            Text(
+                state.title.uppercase(),
+                style = MaterialTheme.typography.titleLarge,
+                fontFamily = FontFamily.Monospace,
+                color = MaterialTheme.colorScheme.primary,
+            )
+            state.subtitle?.let {
+                Text(
+                    it,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
         }
         if (state.isEmpty) {
-            Text("Nothing planned", style = MaterialTheme.typography.bodySmall)
+            Text(
+                "Nothing planned",
+                style = MaterialTheme.typography.bodySmall,
+                fontFamily = FontFamily.Monospace,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
         } else {
             state.buckets.filterNot { it.items.isEmpty() }.forEach { bucket ->
                 PlanBucket(bucket, onAction)
             }
         }
+    }
+    }
     }
 }
 
@@ -74,12 +100,18 @@ private fun PlanBucket(bucket: UiPlanBucket, onAction: (UiDailyPlanAction) -> Un
     val overdue = bucket.id == "OVERDUE"
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Text(
-            "${bucket.title} (${bucket.items.size})",
+            "${bucket.title.uppercase()} (${bucket.items.size})",
             style = MaterialTheme.typography.titleMedium,
-            color = if (overdue) MaterialTheme.colorScheme.error else Color.Unspecified,
+            fontFamily = FontFamily.Monospace,
+            color = if (overdue) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.secondary,
         )
         bucket.items.forEach { item ->
-            Card(Modifier.fillMaxWidth()) {
+            Card(
+                Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(10.dp),
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+            ) {
                 Row(
                     Modifier.fillMaxWidth().padding(10.dp),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -89,17 +121,24 @@ private fun PlanBucket(bucket: UiPlanBucket, onAction: (UiDailyPlanAction) -> Un
                         verticalArrangement = Arrangement.spacedBy(3.dp),
                     ) {
                         Text(item.title, style = MaterialTheme.typography.bodyLarge)
-                        item.dueLabel?.let {
-                            Text(
-                                "Due: $it",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = if (overdue) MaterialTheme.colorScheme.error else Color.Unspecified,
-                            )
+                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            item.dueLabel?.let {
+                                Text(
+                                    "Due: $it",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    fontFamily = FontFamily.Monospace,
+                                    color = if (overdue) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                            PriorityTag(item.priority)
                         }
-                        PriorityTag(item.priority)
                     }
-                    TextButton(onClick = { onAction(UiDailyPlanAction.CompleteTask(item.id)) }) {
-                        Text("Done")
+                    OutlinedButton(
+                        onClick = { onAction(UiDailyPlanAction.CompleteTask(item.id)) },
+                        colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.primary),
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+                    ) {
+                        Text("✓ Done")
                     }
                 }
             }

@@ -12,10 +12,16 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextField
@@ -26,6 +32,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
 
 data class UiInboxItem(
@@ -130,6 +137,8 @@ fun InboxScreen(
     var text by remember { mutableStateOf("") }
     val hasRecord = recordingLabel != null && onRecord != null
 
+    PipBoyTheme {
+    Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp)) {
         Row(
             Modifier.fillMaxWidth(),
@@ -177,14 +186,26 @@ fun InboxScreen(
             Text("No items yet", Modifier.padding(top = 8.dp))
         }
         state.items.forEach { item ->
-            Row(Modifier.padding(top = 4.dp)) {
+            Card(
+                Modifier.padding(top = 6.dp).fillMaxWidth(),
+                shape = RoundedCornerShape(10.dp),
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+            ) {
+            Row(Modifier.padding(8.dp)) {
                 Column(Modifier.weight(1f)) {
-                    Text("${item.capturedLabel} ${item.body}")
+                    Text(
+                        item.capturedLabel,
+                        style = MaterialTheme.typography.labelSmall,
+                        fontFamily = FontFamily.Monospace,
+                        color = MaterialTheme.colorScheme.primary,
+                    )
+                    Text(item.body, style = MaterialTheme.typography.bodyMedium)
                     if (item.kind == "AUDIO") {
                         item.transcriptText?.let { transcript ->
                             TranscriptEditor(item, transcript, onAction)
                         } ?: if (item.isTranscribing) {
-                            Text("Transcribing…")
+                            Text("Transcribing…", style = MaterialTheme.typography.bodySmall)
                         } else {
                             OutlinedButton(
                                 onClick = { onAction(UiInboxAction.Transcribe(item.id)) },
@@ -193,13 +214,29 @@ fun InboxScreen(
                     }
                     itemExtra(item)
                 }
-                TextButton({ onAction(UiInboxAction.RequestApprove(item.id, "TASK")) }) { Text("→Task") }
-                TextButton({ onAction(UiInboxAction.RequestApprove(item.id, "EVENT")) }) { Text("→Event") }
-                TextButton({ onAction(UiInboxAction.Delete(item.id)) }) { Text("Delete") }
+                TextButton(
+                    { onAction(UiInboxAction.RequestApprove(item.id, "TASK")) },
+                    colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.primary),
+                ) { Text("→Task") }
+                TextButton(
+                    { onAction(UiInboxAction.RequestApprove(item.id, "EVENT")) },
+                    colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.primary),
+                ) { Text("→Event") }
+                TextButton(
+                    { onAction(UiInboxAction.Delete(item.id)) },
+                    colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error),
+                ) { Text("Delete") }
+            }
             }
         }
         if (recordings.isNotEmpty()) {
-            Text("Recordings", Modifier.padding(top = 16.dp), style = MaterialTheme.typography.titleSmall)
+            Text(
+                "RECORDINGS",
+                Modifier.padding(top = 16.dp),
+                style = MaterialTheme.typography.titleSmall,
+                fontFamily = FontFamily.Monospace,
+                color = MaterialTheme.colorScheme.primary,
+            )
             recordings.forEach { rec ->
                 TextButton(
                     onClick = { onPlay?.invoke(rec) },
@@ -212,10 +249,13 @@ fun InboxScreen(
                 TextButton(
                     onClick = { onDeleteRecording?.invoke(rec) },
                     enabled = onDeleteRecording != null,
+                    colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error),
                 ) { Text("Delete") }
             }
         }
     }
+    }
+}
 }
 
 @Composable
@@ -233,7 +273,13 @@ private fun ApprovalPanel(
 
     androidx.compose.material3.AlertDialog(
         onDismissRequest = { onAction(UiInboxAction.CancelApproval) },
-        title = { Text("APPROVAL REQUIRED") },
+        title = {
+            Text(
+                "APPROVAL REQUIRED",
+                fontFamily = FontFamily.Monospace,
+                color = MaterialTheme.colorScheme.primary,
+            )
+        },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 approval.suggestion?.let { s ->
@@ -246,6 +292,7 @@ private fun ApprovalPanel(
                     Text(
                         "Похоже на: ${parts.joinToString(" · ")}",
                         style = MaterialTheme.typography.bodySmall,
+                        fontFamily = FontFamily.Monospace,
                         color = MaterialTheme.colorScheme.primary,
                     )
                 }
@@ -258,16 +305,31 @@ private fun ApprovalPanel(
                 }
 
                 if (approval.clarify.isNotEmpty()) {
-                    Text("Уточните:", style = MaterialTheme.typography.titleSmall)
+                    Text(
+                        "УТОЧНИТЕ:",
+                        style = MaterialTheme.typography.titleSmall,
+                        fontFamily = FontFamily.Monospace,
+                        color = MaterialTheme.colorScheme.primary,
+                    )
                     approval.clarify.forEach { q ->
                         when (q) {
                             ClarifyField.KIND -> ClarifyRow(
                                 label = "Что это?",
                             ) {
+                                val recommendedKind = approval.suggestion?.let { s ->
+                                    KIND_OPTIONS.firstOrNull { it.second == s.kindLabel }?.first
+                                }
                                 KIND_OPTIONS.forEach { (value, labelRu) ->
+                                    val selected = kind == value
                                     FilterChip(
-                                        selected = kind == value,
+                                        selected = selected,
                                         onClick = { kind = value },
+                                        leadingIcon = {
+                                            when {
+                                                selected -> Text("✓", color = MaterialTheme.colorScheme.primary)
+                                                value == recommendedKind -> Text("★", color = MaterialTheme.colorScheme.primary)
+                                            }
+                                        },
                                         label = { Text(labelRu) },
                                     )
                                 }
@@ -277,20 +339,47 @@ private fun ApprovalPanel(
                                     FilterChip(
                                         selected = projectId == null && !newProject,
                                         onClick = { projectId = null; newProject = false },
+                                        leadingIcon = {
+                                            if (projectId == null && !newProject) {
+                                                Text("✓", color = MaterialTheme.colorScheme.primary)
+                                            }
+                                        },
                                         label = { Text("Без проекта") },
                                     )
                                     FilterChip(
                                         selected = newProject,
                                         onClick = { newProject = true; projectId = null },
+                                        leadingIcon = {
+                                            if (newProject) Text("✓", color = MaterialTheme.colorScheme.primary)
+                                        },
                                         label = { Text("Новый") },
                                     )
                                     approval.projectOptions.forEach { p ->
                                         FilterChip(
                                             selected = projectId == p.id,
                                             onClick = { projectId = p.id; newProject = false },
+                                            leadingIcon = {
+                                                if (projectId == p.id) {
+                                                    Text("✓", color = MaterialTheme.colorScheme.primary)
+                                                }
+                                            },
                                             label = { Text(p.label) },
                                         )
                                     }
+                                }
+                                if (approval.resolvedProjectId != null || approval.resolvedNewProject) {
+                                    val resolvedLabel = if (approval.resolvedNewProject) {
+                                        "новый проект"
+                                    } else {
+                                        approval.projectOptions.firstOrNull { it.id == approval.resolvedProjectId }?.label
+                                            ?: approval.resolvedProjectId
+                                    }
+                                    Text(
+                                        "ПРЕДВЫБОР: $resolvedLabel",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        fontFamily = FontFamily.Monospace,
+                                        color = MaterialTheme.colorScheme.secondary,
+                                    )
                                 }
                                 if (newProject) {
                                     TextField(
@@ -352,7 +441,12 @@ private fun ClarifyRow(
     label: String,
     chips: @Composable () -> Unit,
 ) {
-    Text(label, style = MaterialTheme.typography.bodySmall)
+    Text(
+        label,
+        style = MaterialTheme.typography.bodySmall,
+        fontFamily = FontFamily.Monospace,
+        color = MaterialTheme.colorScheme.secondary,
+    )
     Row(
         Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
         horizontalArrangement = Arrangement.spacedBy(8.dp),

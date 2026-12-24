@@ -38,8 +38,11 @@ The selected scenario is the filled button; the others are outlined.
   approvals and error.
 - **Replay session** — re-applies the recorded action list over the initial
   scenario, reconstructing the state deterministically.
-- **Light theme / Pip-Boy theme** — toggles between the light color scheme and the
-  dark Pip-Boy green scheme.
+- **Light theme / Pip-Boy theme** — toggles the lab chrome between the light
+  color scheme and the dark Pip-Boy amber scheme (amber `0xFFFFB300` on
+  near-black, shared with the Capture widget). The embedded production screens
+  (Inbox/Today/Tasks) apply their own `PipBoyTheme` inside `ui/`, so the preview
+  always shows the production look regardless of this toggle.
 - **Inspector** — shows/hides the read-only inspector panel below the preview.
 
 ## Preview (inbox) items
