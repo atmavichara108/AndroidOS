@@ -6,6 +6,10 @@ local models, evolutions and Termux are defined in
 implementation remains a vertical slice; the blueprint is not evidence that
 the later planner features already exist.
 
+Эталон механик для P3+ — [`research/ideal-planner-reference.md`](research/ideal-planner-reference.md):
+композитный образец (у кого механика доказанно работает → какой компонент →
+лицензия → наш путь).
+
 Статус всех фаз — planning; выбранные реализации provisional до real-device evidence.
 
 ## P0 — research and contracts
