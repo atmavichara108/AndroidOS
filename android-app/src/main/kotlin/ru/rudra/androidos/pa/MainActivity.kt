@@ -953,7 +953,9 @@ private fun buildDailyPlanState(db: PaDatabase): UiDailyPlanState {
         .mapNotNull { row ->
             runCatching {
                 val attrs = org.json.JSONObject(row.attributesJson)
-                if (attrs.optString("status") == "DONE") return@mapNotNull null
+                val taskStatus = attrs.optString("status")
+                // Today shows the active plan only: completed and archived are out.
+                if (taskStatus == "DONE" || taskStatus == "ARCHIVED") return@mapNotNull null
                 val dueAt = attrs.optString("dueAt").takeIf(String::isNotBlank)
                     ?.let { runCatching { java.time.LocalDate.parse(it) }.getOrNull() }
                 val projectId = attrs.optString("projectId").takeIf(String::isNotBlank)
@@ -989,6 +991,8 @@ private fun buildTaskBoard(db: PaDatabase): UiTaskBoardState {
     val entities = db.entityDao().approved().mapNotNull { row ->
         runCatching {
             val attrs = org.json.JSONObject(row.attributesJson)
+            // Archived tasks stay in storage but must not occupy board columns.
+            if (row.type == "TASK" && attrs.optString("status") == "ARCHIVED") return@mapNotNull null
             val map = attrs.keys().asSequence().associateWith { k -> attrs.optString(k) }
             Entity(
                 id = row.id,
