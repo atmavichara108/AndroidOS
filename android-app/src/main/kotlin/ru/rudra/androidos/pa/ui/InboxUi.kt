@@ -56,6 +56,10 @@ data class PendingApproval(
     val suggestion: ApprovalSuggestion? = null,
     val clarify: List<ClarifyField> = emptyList(),
     val projectOptions: List<UiProjectOption> = emptyList(),
+    // The resolver's answer (P2-03c): seeds the PROJECT question so Confirm
+    // without changes keeps the resolved attachment instead of dropping it.
+    val resolvedProjectId: String? = null,
+    val resolvedNewProject: Boolean = false,
 )
 
 /**
@@ -222,8 +226,8 @@ private fun ApprovalPanel(
     // Local answers to the clarifying questions (P2-03c), seeded from the host's
     // guess so Confirm is meaningful even if the user changes nothing.
     var kind by remember(approval.id) { mutableStateOf(approval.kind) }
-    var projectId by remember(approval.id) { mutableStateOf<String?>(null) }
-    var newProject by remember(approval.id) { mutableStateOf(false) }
+    var projectId by remember(approval.id) { mutableStateOf(approval.resolvedProjectId) }
+    var newProject by remember(approval.id) { mutableStateOf(approval.resolvedNewProject) }
     var newProjectTitle by remember(approval.id) { mutableStateOf(approval.previewTitle) }
     var recurring by remember(approval.id) { mutableStateOf(approval.suggestion?.recurring ?: false) }
 

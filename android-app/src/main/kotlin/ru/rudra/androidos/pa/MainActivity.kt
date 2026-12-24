@@ -372,6 +372,8 @@ private fun InboxScreenHost(
                             suggestion = extras.suggestion,
                             clarify = extras.clarify,
                             projectOptions = extras.projectOptions,
+                            resolvedProjectId = extras.resolvedProjectId,
+                            resolvedNewProject = extras.resolvedNewProject,
                         )
                         reload()
                     }.start()
@@ -861,6 +863,8 @@ private class ApprovalExtras(
     val suggestion: ApprovalSuggestion?,
     val clarify: List<ClarifyField>,
     val projectOptions: List<UiProjectOption>,
+    val resolvedProjectId: String? = null,
+    val resolvedNewProject: Boolean = false,
 )
 
 private fun buildApprovalExtras(db: PaDatabase, title: String, kind: String): ApprovalExtras {
@@ -903,8 +907,11 @@ private fun buildApprovalExtras(db: PaDatabase, title: String, kind: String): Ap
             }
         }
         val projectOptions = projectInfos.map { UiProjectOption(it.id, it.title) }
+        val resolvedProjectId =
+            if (resolution.attachment == ProjectAttachment.KNOWN) resolution.projectId else null
+        val resolvedNewProject = resolution.attachment == ProjectAttachment.NEW
 
-        ApprovalExtras(suggestion, clarify, projectOptions)
+        ApprovalExtras(suggestion, clarify, projectOptions, resolvedProjectId, resolvedNewProject)
     }.getOrDefault(ApprovalExtras(null, emptyList(), emptyList()))
 }
 

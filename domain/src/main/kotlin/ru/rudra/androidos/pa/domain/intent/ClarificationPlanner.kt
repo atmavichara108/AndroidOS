@@ -31,12 +31,13 @@ object ClarificationPlanner {
      *   ([IntentKind.NO_INTENT]) OR the classifier is below the [threshold] for
      *   any kind, so a low-confidence EVENT/MEETING/TASK still offers to confirm
      *   its type instead of silently committing a guess.
-     * - An un-attached task (no known project, not an explicit new project) below
-     *   the [threshold] asks [ClarificationQuestion.PROJECT].
-     * - A low-confidence task asks [ClarificationQuestion.RECURRING], since it
-     *   might repeat even though it was not clearly classified as a habit.
+     * - A task ALWAYS asks [ClarificationQuestion.PROJECT] and
+     *   [ClarificationQuestion.RECURRING], regardless of confidence: project
+     *   attachment and recurrence are user choices, not classifier guesses.
+     *   The approval panel is seeded from the resolver's answer, so confirming
+     *   without changes keeps the resolved attachment.
      *
-     * High-confidence, unambiguous cases produce no questions.
+     * High-confidence non-task kinds produce no questions.
      */
     fun plan(
         guess: IntentGuess,
@@ -50,14 +51,8 @@ object ClarificationPlanner {
         }
 
         val isTaskLike = guess.kind == IntentKind.TASK
-        if (isTaskLike &&
-            resolution.attachment == ProjectAttachment.NONE &&
-            guess.confidence < threshold
-        ) {
+        if (isTaskLike) {
             questions += ClarificationQuestion.PROJECT
-        }
-
-        if (isTaskLike && guess.confidence < threshold) {
             questions += ClarificationQuestion.RECURRING
         }
 

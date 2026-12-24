@@ -74,7 +74,11 @@ fun TaskBoardScreen(
 private fun TaskCard(task: UiTaskCard) {
     Card(Modifier.fillMaxWidth()) {
         Column(Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-            Text(task.title, style = MaterialTheme.typography.bodyLarge)
+            Text(
+                task.title.take(30) + if (task.title.length > 30) "…" else "",
+                style = MaterialTheme.typography.bodyLarge,
+                maxLines = 1,
+            )
             task.project?.let { Text("Project: $it", style = MaterialTheme.typography.bodySmall) }
             task.dueLabel?.let { Text("Due: $it", style = MaterialTheme.typography.bodySmall) }
             PriorityTag(task.priority)
