@@ -2,9 +2,12 @@
 
 Embedded UI lab for AndroidOS PA. It is a **separate debug-only screen**
 (`src/debug`, launcher "AndroidOS Studio"). It renders synthetic, side-effect-free
-scenarios and never touches Room, the microphone, alarms, or user data. It is not
-yet the shared production Pip-Boy UI; production screens remain the runtime
-owner's lane.
+scenarios and never touches Room, the microphone, alarms, or user data. The
+preview components themselves are the **shared production screens** from
+`ui/` (`InboxScreen`, `DailyPlanScreen`, `TaskBoardScreen`, `ProjectsScreen`) —
+the same composables `MainActivity` renders, wrapped in their own `PipBoyTheme`,
+so a design change made here is the production change (host wiring and data
+remain the runtime owner's lane).
 
 Run with `bash tools/gradle-java17.sh :android-app:assembleDebug`, install, then
 open the **AndroidOS Studio** launcher (or `adb shell am start -n
@@ -17,8 +20,16 @@ ru.rudra.androidos.pa/.studio.StudioActivity`).
    content so it stays visible while you use the preview.
 2. **SCENARIOS** — scenario selector buttons and a description of the selected one.
 3. **Controls** — `Reset fixture`, `Replay session`, theme toggle, `Inspector` toggle.
-4. **SIMULATED PREVIEW** — the synthetic Pip-Boy inbox.
-5. **INSPECTOR** — read-only state and action log (toggleable).
+4. **Lab tabs** — `Inbox` / `Today` / `Board` / `Projects` chips: the lab stages one
+   screen per tab (the old stacked layout hid everything below the inbox, which
+   fills the full column height).
+5. **Active tab screen** — the selected production screen fed by synthetic state:
+   - **Inbox**: a bounded `INSPECTOR` + sync panel scroll-box above the inbox
+     (they used to be clipped below it), then the preview inbox itself.
+   - **Today**: the daily plan (overdue/today/upcoming/no-due buckets) in the
+     tab's own vertical scroller.
+   - **Board**: the kanban (To do / In progress / Done) with project filter chips.
+   - **Projects**: the projects window (aggregation cards, detail, calendar mark).
 
 ## Scenario buttons
 
@@ -58,6 +69,13 @@ Each inbox row shows:
 - two actions: `→ Task` and `→ Event`,
 - an `Approved: …` label once a destination has been approved.
 
+`→ Task` / `→ Event` open the **approval dialog**: a `Похоже на: …` suggestion
+strip (kind · confidence · project · recurring, from the classifier), then the
+clarifying questions the model is unsure about — kind chips, project chips
+(new/existing/none, `ПРЕДВЫБОР` marks the resolver's pick) and recurrence period
+chips (`Не повторять` / `Каждый день` / `неделю` / `месяц`). **Confirm** creates
+the entity, **Cancel** discards it.
+
 For an `AUDIO` item, **Transcribe** creates a synthetic RAW transcript in Studio.
 `Edit transcript` opens it for editing; changes become an `EDITED` transcript.
 The same controls are intended for the production Room/Transcriber flow.
@@ -87,12 +105,42 @@ and restores the captured fixture.
 A read-only panel that reports the current scenario, `simulated = true`, item
 count, approval set, error, and the full replayed action log. This is the
 visibility layer that the UI/UX workflow relies on to confirm what the preview is
-showing.
+showing. It now lives in a **bounded scroll box above the inbox** on the Inbox
+tab (the inbox fills the whole tab height, so anything after it was clipped).
+
+## Board tab
+
+- **Project filter chips** above the columns: `Все проекты` + one chip per
+  project (including projects with zero tasks); a selected chip shows `✓`.
+- **Cards**: title (30 chars, one line), project/due labels, `PriorityTag`
+  (HIGH/MED/LOW from urgency words), and `Архив` / `Удалить` text buttons.
+  `→ To do / → In progress / → Done` move buttons live under each card
+  (deliberately without their own horizontal scroller — nesting one inside the
+  board's scroller crashed on infinite width; fixed in `ef1ff9c`).
+- **Clicking a card opens the detail dialog**: full title, project/due/repeat
+  chips, priority, status chips (same `MoveTask` as the move buttons — the open
+  dialog follows the new status), `Архив` (status `ARCHIVED`, card leaves the
+  board and Today) and `Удалить` (tombstone, syncable). Closing the dialog or
+  archiving/deleting its only card needs no extra state — the detail derives
+  from the board every frame.
+
+## Projects tab
+
+- **Aggregation cards**: one per project (plus `Без проекта` for orphan tasks),
+  showing `N OPEN` and `TODO / WIP / DONE` count chips. Projects with zero tasks
+  still appear.
+- **Clicking a project opens its detail dialog**: the project's tasks with
+  status chips, `Архив` / `Удалить` — every task action is the board's own
+  action, so the two views can never disagree (the window derives from the
+  board: `projectsFromBoard`).
+- **`CAL: …` chip** shows where calendar marks go (the target calendar's name);
+  a task with a due date offers the calendar mark, and the result line
+  (`→ календарь: …` / `✕`) appears under the window title.
 
 ## Current limitations
 
-- This screen is **not** the shared production inbox yet; UI changes here do not
-  yet affect the real `MainActivity` inbox.
-- Replay and state live in memory only (`remember`) and are lost when the activity
-  is recreated.
+- Replay and state live in memory only (`remember`) and are lost when the
+  activity is recreated; the Projects tab's host wiring (production nav entry,
+  Room-backed data, real calendar writes) is the runtime owner's lane — in
+  Studio the calendar result line is synthetic.
 - There is no visual model or desktop mirroring yet.
