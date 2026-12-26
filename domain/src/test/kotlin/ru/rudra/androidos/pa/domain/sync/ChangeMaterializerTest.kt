@@ -36,7 +36,13 @@ class ChangeMaterializerTest {
         val op = ChangeMaterializer.materialize(
             change(ChangeOperation.CREATE, "e-1", mapOf("kind" to "TASK", "title" to "позвонить"))
         )
-        assertEquals(MaterializeOp.UpsertEntity("e-1", "TASK", "позвонить", "APPROVED"), op)
+        assertEquals(
+            MaterializeOp.UpsertEntity(
+                "e-1", "TASK", "позвонить", "APPROVED",
+                attrs = mapOf("title" to "позвонить"),
+            ),
+            op,
+        )
     }
 
     @Test
@@ -44,7 +50,13 @@ class ChangeMaterializerTest {
         val op = ChangeMaterializer.materialize(
             change(ChangeOperation.CREATE, "e-2", mapOf("kind" to "EVENT", "title" to "встреча", "status" to "PROPOSED"))
         )
-        assertEquals(MaterializeOp.UpsertEntity("e-2", "EVENT", "встреча", "PROPOSED"), op)
+        assertEquals(
+            MaterializeOp.UpsertEntity(
+                "e-2", "EVENT", "встреча", "PROPOSED",
+                attrs = mapOf("title" to "встреча", "status" to "PROPOSED"),
+            ),
+            op,
+        )
     }
 
     @Test
@@ -148,7 +160,49 @@ fun `entity update materializes from kind and title`() {
                 mapOf("kind" to "TASK", "title" to "ЗАДАЧА-ПЕРЕЗАПИСЬ", "status" to "APPROVED")
             )
         )
-        assertEquals(MaterializeOp.UpsertEntity("peer-entity-con2", "TASK", "ЗАДАЧА-ПЕРЕЗАПИСЬ", "APPROVED"), op)
+        assertEquals(
+            MaterializeOp.UpsertEntity(
+                "peer-entity-con2", "TASK", "ЗАДАЧА-ПЕРЕЗАПИСЬ", "APPROVED",
+                attrs = mapOf("title" to "ЗАДАЧА-ПЕРЕЗАПИСЬ", "status" to "APPROVED"),
+            ),
+            op,
+        )
+    }
+
+    @Test
+    fun `create carries full attribute set beyond kind title status`() {
+        // Regression for the spawn/approve clobber: the patch's task attrs
+        // (dueAt/recurring/projectId/priority) must reach the materialized
+        // row verbatim; entityStatus feeds the lifecycle column and must not
+        // leak into attrs, where "status" is the workflow state.
+        val op = ChangeMaterializer.materialize(
+            change(
+                ChangeOperation.CREATE,
+                "spawn-1",
+                mapOf(
+                    "kind" to "TASK",
+                    "entityStatus" to "APPROVED",
+                    "title" to "Задача",
+                    "status" to "TODO",
+                    "dueAt" to "2026-12-28",
+                    "recurring" to "weekly",
+                    "priority" to "HIGH",
+                ),
+            )
+        )
+        assertEquals(
+            MaterializeOp.UpsertEntity(
+                "spawn-1", "TASK", "Задача", "APPROVED",
+                attrs = mapOf(
+                    "title" to "Задача",
+                    "status" to "TODO",
+                    "dueAt" to "2026-12-28",
+                    "recurring" to "weekly",
+                    "priority" to "HIGH",
+                ),
+            ),
+            op,
+        )
     }
 
     @Test

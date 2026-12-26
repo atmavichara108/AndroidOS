@@ -41,6 +41,14 @@ android {
     packaging {
         resources.excludes += "META-INF/*"
     }
+
+    testOptions {
+        unitTests {
+            // Robolectric needs the mergeable android resources to host tests
+            // that touch Room/ContentResolver paths.
+            isIncludeAndroidResources = true
+        }
+    }
 }
 
 dependencies {
@@ -64,4 +72,8 @@ dependencies {
     implementation("com.github.k2-fsa.sherpa-onnx:sherpa-onnx:v1.13.5")
 
     testImplementation("junit:junit:4.13.2")
+    // Host-controller tests (register M-2 first cut): BoardController over
+    // in-memory Room. [проверить] Robolectric version vs targetSdk 35.
+    testImplementation("org.robolectric:robolectric:4.14.1")
+    testImplementation("androidx.test:core:1.6.1")
 }

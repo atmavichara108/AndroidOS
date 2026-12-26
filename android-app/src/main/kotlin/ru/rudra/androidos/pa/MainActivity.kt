@@ -75,6 +75,7 @@ import ru.rudra.androidos.pa.recording.RecordingBus
 import ru.rudra.androidos.pa.recording.RecordingCommands
 import ru.rudra.androidos.pa.recording.RecordingStore
 import ru.rudra.androidos.pa.reminder.ReminderScheduler
+import ru.rudra.androidos.pa.board.BoardController
 import ru.rudra.androidos.pa.sync.SyncHooks
 import ru.rudra.androidos.pa.ui.InboxScreen
 import ru.rudra.androidos.pa.ui.PipBoyTheme
@@ -190,6 +191,7 @@ private fun InboxScreenHost(
     val context = LocalContext.current
     val player = remember { android.media.MediaPlayer() }
     val transcriber = remember { SherpaTranscriber(context) }
+    val boardController = remember { BoardController(db, store, deviceId) }
 
     DisposableEffect(Unit) {
         onDispose {
@@ -353,7 +355,7 @@ private fun InboxScreenHost(
                     onAction = { action ->
                         when (action) {
                             is UiTaskBoardAction.MoveTask ->
-                                setTaskStatus(db, store, deviceId, action.taskId, action.targetColumnId) { reload() }
+                                boardController.setTaskStatus(action.taskId, action.targetColumnId) { reload() }
                             is UiTaskBoardAction.OpenTaskDetail ->
                                 board = board.copy(openDetailId = action.taskId)
                             UiTaskBoardAction.CloseTaskDetail ->
@@ -361,11 +363,11 @@ private fun InboxScreenHost(
                             is UiTaskBoardAction.SetProjectFilter ->
                                 board = board.copy(projectFilterId = action.projectId)
                             is UiTaskBoardAction.DeleteTask ->
-                                deleteTask(db, store, deviceId, action.taskId) { reload() }
+                                boardController.deleteTask(action.taskId) { reload() }
                             // ARCHIVED is hidden from the board/Today by buildTaskBoard;
                             // the detail dialog closes itself (its card stops resolving).
                             is UiTaskBoardAction.ArchiveTask ->
-                                setTaskStatus(db, store, deviceId, action.taskId, "ARCHIVED") { reload() }
+                                boardController.setTaskStatus(action.taskId, "ARCHIVED") { reload() }
                         }
                     },
                 )
@@ -377,7 +379,7 @@ private fun InboxScreenHost(
                     onAction = { action ->
                         when (action) {
                             is UiDailyPlanAction.CompleteTask ->
-                                setTaskStatus(db, store, deviceId, action.id, "DONE") { reload() }
+                                boardController.setTaskStatus(action.id, "DONE") { reload() }
                         }
                     },
                 )
@@ -391,14 +393,14 @@ private fun InboxScreenHost(
                         // applies to both windows because both derive from db.
                         when (action) {
                             is UiTaskBoardAction.MoveTask ->
-                                setTaskStatus(db, store, deviceId, action.taskId, action.targetColumnId) { reload() }
+                                boardController.setTaskStatus(action.taskId, action.targetColumnId) { reload() }
                             is UiTaskBoardAction.DeleteTask ->
-                                deleteTask(db, store, deviceId, action.taskId) { reload() }
+                                boardController.deleteTask(action.taskId) { reload() }
                             // ARCHIVED cards vanish from the board on reload;
                             // the projects window derives from the board, so the
                             // same reload removes them here.
                             is UiTaskBoardAction.ArchiveTask ->
-                                setTaskStatus(db, store, deviceId, action.taskId, "ARCHIVED") { reload() }
+                                boardController.setTaskStatus(action.taskId, "ARCHIVED") { reload() }
                             else -> {}
                         }
                     },
@@ -712,46 +714,6 @@ private fun deleteInboxItem(
     }.start()
 }
 
-/** Entity tombstone for the board's Удалить; mirrors deleteInboxItem minus audio. */
-private fun deleteTask(
-    db: PaDatabase,
-    store: RoomLocalStore,
-    deviceId: String,
-    id: String,
-    onDone: () -> Unit,
-) {
-    Thread {
-        try {
-            val now = Instant.now().toString()
-            db.runInTransaction {
-                val row = db.entityDao().byId(id)
-                // Only TASK rows are deletable from the board; a missing row
-                // means already deleted (idempotent re-press).
-                if (row == null || row.type != "TASK") return@runInTransaction
-                db.entityDao().tombstone(id, now)
-                store.applyChange(
-                Change(
-                    id = UUID.randomUUID().toString(),
-                    entityId = id,
-                    operation = ChangeOperation.TOMBSTONE,
-                    patch = mapOf("deletedAt" to now),
-                    actorDeviceId = deviceId,
-                    baseVersion = row?.version,
-                    occurredAt = now,
-                    logicalClock = null,
-                    idempotencyKey = UUID.randomUUID().toString(),
-                    provenance = emptyList(),
-                    retentionClass = RetentionClass.PERMANENT,
-                )
-            )
-        }
-        } catch (e: Exception) {
-            android.util.Log.e("PA_APPROVE", "deleteTask($id) failed", e)
-        }
-        onDone()
-    }.start()
-}
-
 private fun deleteRecordingFile(context: Context, rec: UiRecording, onDone: () -> Unit) {
     Thread {
         runCatching {
@@ -890,11 +852,14 @@ private fun approve(
                         id = UUID.randomUUID().toString(),
                         entityId = entityId,
                         operation = ChangeOperation.CREATE,
-                        patch = mapOf(
-                            "kind" to kind,
-                            "title" to title,
-                            "status" to "APPROVED",
-                        ),
+                        // Self-describing patch: full attrs plus entityStatus so
+                        // materialization reproduces the row instead of clobbering
+                        // it with a title-only projection.
+                        patch = buildMap {
+                            put("kind", kind)
+                            put("entityStatus", "APPROVED")
+                            attrs.forEach { (k, v) -> put(k, v) }
+                        },
                         actorDeviceId = deviceId,
                         baseVersion = null,
                         occurredAt = now,
@@ -1160,102 +1125,3 @@ private fun buildTaskBoard(db: PaDatabase): UiTaskBoardState {
     return approvedEntitiesToTaskBoard(entities, title = "Tasks")
 }
 
-/**
- * Sets an approved TASK's workflow `status` attribute (TODO / IN_PROGRESS /
- * DONE) and records the change, bumping the entity version. Used by the board's
- * MoveTask and by Today's complete-task (status=DONE). Runs on a background
- * thread.
- */
-private fun setTaskStatus(
-    db: PaDatabase,
-    store: RoomLocalStore,
-    deviceId: String,
-    taskId: String,
-    newStatus: String,
-    onDone: () -> Unit,
-) {
-    Thread {
-        try {
-            val row = db.entityDao().byId(taskId)
-            if (row != null) {
-                val attrs = org.json.JSONObject(row.attributesJson)
-                attrs.put("status", newStatus)
-                val newVersion = row.version + 1
-                val now = Instant.now().toString()
-                db.runInTransaction {
-                    db.entityDao().updateFields(taskId, row.type, attrs.toString(), row.status, newVersion)
-                    store.applyChange(
-                        Change(
-                            id = UUID.randomUUID().toString(),
-                            entityId = taskId,
-                            operation = ChangeOperation.UPDATE,
-                            patch = mapOf("status" to newStatus),
-                            actorDeviceId = deviceId,
-                            baseVersion = row.version,
-                            occurredAt = now,
-                            logicalClock = null,
-                            idempotencyKey = UUID.randomUUID().toString(),
-                            provenance = emptyList(),
-                            retentionClass = RetentionClass.PERMANENT,
-                        )
-                    )
-                }
-                // A recurring task that reaches DONE immediately spawns its next
-                // occurrence: same attributes, status TODO, due date advanced by
-                // the rule's period. The completed one stays in DONE as history.
-                if (newStatus == "DONE" && row.type == "TASK") {
-                    RecurrenceRule.parse(attrs.optString("recurring"))?.let { rule ->
-                        val nextAttrs = org.json.JSONObject(attrs.toString())
-                        nextAttrs.put("status", "TODO")
-                        // The recurrence anchor is the occurrence's own dueAt,
-                        // not the completion date: a task done late must not
-                        // drift the whole series forward (register M-8).
-                        val anchor = attrs.optString("dueAt").takeIf(String::isNotBlank)
-                            ?.let { d -> runCatching { java.time.LocalDate.parse(d) }.getOrNull() }
-                            ?: java.time.LocalDate.now()
-                        nextAttrs.put("dueAt", rule.nextDue(anchor).toString())
-                        nextAttrs.put("recurring", rule.toAttrValue())
-                        val nextId = UUID.randomUUID().toString()
-                        val spawnNow = Instant.now().toString()
-                        db.runInTransaction {
-                            db.entityDao().insert(
-                                EntityRow(
-                                    id = nextId,
-                                    type = "TASK",
-                                    schemaVersion = 1,
-                                    attributesJson = nextAttrs.toString(),
-                                    status = "APPROVED",
-                                    version = 1,
-                                    deletedAt = null,
-                                )
-                            )
-                            store.applyChange(
-                                Change(
-                                    id = UUID.randomUUID().toString(),
-                                    entityId = nextId,
-                                    operation = ChangeOperation.CREATE,
-                                    patch = mapOf(
-                                        "kind" to "TASK",
-                                        "title" to nextAttrs.optString("title"),
-                                        "status" to "APPROVED",
-                                    ),
-                                    actorDeviceId = deviceId,
-                                    baseVersion = null,
-                                    occurredAt = spawnNow,
-                                    logicalClock = null,
-                                    idempotencyKey = UUID.randomUUID().toString(),
-                                    provenance = emptyList(),
-                                    retentionClass = RetentionClass.PERMANENT,
-                                )
-                            )
-                        }
-                        android.util.Log.i("PA_APPROVE", "recurring task spawned next $nextId (${rule.toAttrValue()})")
-                    }
-                }
-            }
-        } catch (e: Exception) {
-            android.util.Log.e("PA_APPROVE", "setTaskStatus($newStatus) failed for $taskId", e)
-        }
-        onDone()
-    }.start()
-}

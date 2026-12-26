@@ -67,39 +67,47 @@ class RoomLocalStore(private val db: PaDatabase) : LocalStore {
     private fun materialize(change: Change) {
         val conflictPolicy = ConflictPolicy()
         when (val op = ChangeMaterializer.materialize(change)) {
-            is MaterializeOp.UpsertEntity -> {
-                val existing = db.entityDao().byId(op.id)
-                if (existing == null) {
-                    db.entityDao().insert(
-                        EntityRow(
+        is MaterializeOp.UpsertEntity -> {
+            // Materialize the full attribute set the patch carries: writing
+            // only title/status here clobbered the just-inserted row (spawn
+            // and approve lost dueAt/recurring/projectId — register R10).
+            val attrsJson = if (op.attrs.isEmpty()) {
+                JSONObject(mapOf("title" to op.title)).toString()
+            } else {
+                JSONObject(op.attrs).toString()
+            }
+            val existing = db.entityDao().byId(op.id)
+            if (existing == null) {
+                db.entityDao().insert(
+                    EntityRow(
+                        id = op.id,
+                        type = op.kind,
+                        schemaVersion = 1,
+                        attributesJson = attrsJson,
+                        status = op.status,
+                        version = 1,
+                        deletedAt = null,
+                    )
+                )
+            } else {
+                when (val outcome = conflictPolicy.decide(change, existing.version)) {
+                    is ConflictOutcome.Accepted -> {
+                        // Real UPDATE (not IGNORE insert) so the version and
+                        // incoming fields actually apply to the existing row.
+                        db.entityDao().updateFields(
                             id = op.id,
                             type = op.kind,
-                            schemaVersion = 1,
-                            attributesJson = JSONObject(mapOf("title" to op.title)).toString(),
+                            attributesJson = attrsJson,
                             status = op.status,
-                            version = 1,
-                            deletedAt = null,
+                            version = outcome.nextVersion,
                         )
-                    )
-                } else {
-                    when (val outcome = conflictPolicy.decide(change, existing.version)) {
-                        is ConflictOutcome.Accepted -> {
-                            // Real UPDATE (not IGNORE insert) so the version and
-                            // incoming fields actually apply to the existing row.
-                            db.entityDao().updateFields(
-                                id = op.id,
-                                type = op.kind,
-                                attributesJson = JSONObject(mapOf("title" to op.title)).toString(),
-                                status = op.status,
-                                version = outcome.nextVersion,
-                            )
-                        }
-                        is ConflictOutcome.Loser -> {
-                            android.util.Log.w("PA_SYNC", "conflict: entity ${op.id} not updated (${outcome.reason})")
-                        }
+                    }
+                    is ConflictOutcome.Loser -> {
+                        android.util.Log.w("PA_SYNC", "conflict: entity ${op.id} not updated (${outcome.reason})")
                     }
                 }
             }
+        }
             is MaterializeOp.UpsertInbox -> {
                 val existing = db.inboxDao().byId(op.id)
                 if (existing == null) {

@@ -21,6 +21,11 @@ sealed interface MaterializeOp {
         val kind: String,
         val title: String,
         val status: String,
+        // The full attribute set the receiver must store, carried verbatim
+        // from the patch (minus "kind"): materializing only title/status
+        // clobbered the richer local row (dueAt/recurring/projectId lost on
+        // spawn/approve — caught by BoardControllerTest 2026-12-26).
+        val attrs: Map<String, String> = emptyMap(),
     ) : MaterializeOp
 
     data class UpsertInbox(
@@ -76,11 +81,15 @@ object ChangeMaterializer {
                 transcriptId = p["transcriptId"],
             )
             // entity path: approve() creates a TASK/EVENT entity from its title.
+            // entityStatus is the lifecycle column (APPROVED); "status" inside
+            // attrs is the workflow status (TODO/DONE) — they are not the same
+            // field, so a self-describing patch carries both.
             entityKind != null -> MaterializeOp.UpsertEntity(
                 id = change.entityId,
                 kind = entityKind,
                 title = p["title"] ?: "",
-                status = p["status"] ?: "APPROVED",
+                status = p["entityStatus"] ?: p["status"] ?: "APPROVED",
+                attrs = p.filterKeys { it != "kind" && it != "entityStatus" },
             )
             // legacy capture() path: a bare body with no kind is a TEXT inbox row.
             p.containsKey("body") -> MaterializeOp.UpsertInbox(
@@ -123,6 +132,7 @@ object ChangeMaterializer {
                 kind = p["kind"] ?: "",
                 title = p["title"] ?: "",
                 status = p["status"] ?: "APPROVED",
+                attrs = p.filterKeys { it != "kind" },
             )
             else -> MaterializeOp.Unsupported(change.id, "UPDATE with no recognized fields")
         }
