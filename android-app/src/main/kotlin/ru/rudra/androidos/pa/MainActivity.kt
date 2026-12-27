@@ -1027,8 +1027,8 @@ private fun buildApprovalExtras(db: PaDatabase, title: String, kind: String): Ap
         // chosen TASK the PROJECT+RECURRING questions must be asked even when
         // the classifier is confident in a different kind — otherwise project
         // attachment and recurrence are never collected (device bug 26.12:
-        // "панели уточнений нет, проекты не привязываются"). KIND stays only
-        // when the planner itself is unsure (low confidence / NO_INTENT).
+        // "панели уточнений нет, проекты не привязываются"). KIND is never
+        // asked again here: the pressed button already answered it.
         if (kind == "TASK") {
             clarify = clarify.filterNot { it == ClarifyField.KIND }
             if (ClarifyField.PROJECT !in clarify) clarify = clarify + ClarifyField.PROJECT
@@ -1056,15 +1056,19 @@ private fun kindLabelRu(kind: IntentKind): String = when (kind) {
 }
 
 /**
- * Builds the "Today" projection from approved TASK entities: parses each task's
- * stored dueAt into a [java.time.LocalDate], resolves its project name from the
- * approved PROJECT entities, groups via the domain [DailyPlanner], and maps to
- * the presentation state. Tasks marked done (attribute status=DONE) are
- * excluded. Pure read over Room; safe to call on a background thread.
+ * Builds the "Today" projection from approved entities: TASK rows (dueAt,
+ * priority, project) plus EVENT/MEETING rows, which appear with a start time
+ * tag — an EVENT/MEETING whose startsAt has already passed is skipped, and
+ * rows without startsAt do not belong to a day plan. Task dueAt is a stored
+ * LocalDate; event dueAt is the startsAt instant in the device zone. Projects
+ * resolve their name from the approved PROJECT entities. Tasks marked done
+ * (attribute status=DONE) are excluded. Pure read over Room; safe on a
+ * background thread.
  */
 private fun buildDailyPlanState(db: PaDatabase): UiDailyPlanState {
     val zone = java.time.ZoneId.systemDefault()
     val today = java.time.LocalDate.now(zone)
+    val now = java.time.Instant.now()
     val approved = db.entityDao().approved()
     val projectNames: Map<String, String> = approved
         .filter { it.type == "PROJECT" }
@@ -1076,24 +1080,45 @@ private fun buildDailyPlanState(db: PaDatabase): UiDailyPlanState {
         .toMap()
     val items = approved
         .asSequence()
-        .filter { it.type == "TASK" }
+        .filter { it.type == "TASK" || it.type == "EVENT" || it.type == "MEETING" }
         .mapNotNull { row ->
             runCatching {
                 val attrs = org.json.JSONObject(row.attributesJson)
-                val taskStatus = attrs.optString("status")
-                // Today shows the active plan only: completed and archived are out.
-                if (taskStatus == "DONE" || taskStatus == "ARCHIVED") return@mapNotNull null
-                val dueAt = attrs.optString("dueAt").takeIf(String::isNotBlank)
-                    ?.let { runCatching { java.time.LocalDate.parse(it) }.getOrNull() }
-                val projectId = attrs.optString("projectId").takeIf(String::isNotBlank)
-                DailyPlanItem(
-                    id = row.id,
-                    title = attrs.optString("title").ifBlank { "Untitled task" },
-                    dueAt = dueAt,
-                    priority = attrs.optString("priority").takeIf(String::isNotBlank),
-                    projectId = projectId,
-                    project = projectId?.let { projectNames[it] },
-                )
+                if (row.type == "TASK") {
+                    val taskStatus = attrs.optString("status")
+                    // Today shows the active plan only: completed and archived are out.
+                    if (taskStatus == "DONE" || taskStatus == "ARCHIVED") return@mapNotNull null
+                    val dueAt = attrs.optString("dueAt").takeIf(String::isNotBlank)
+                        ?.let { runCatching { java.time.LocalDate.parse(it) }.getOrNull() }
+                    val projectId = attrs.optString("projectId").takeIf(String::isNotBlank)
+                    DailyPlanItem(
+                        id = row.id,
+                        title = attrs.optString("title").ifBlank { "Untitled task" },
+                        dueAt = dueAt,
+                        priority = attrs.optString("priority").takeIf(String::isNotBlank),
+                        projectId = projectId,
+                        project = projectId?.let { projectNames[it] },
+                    )
+                } else {
+                    // EVENT/MEETING: startsAt doubles as the plan date; the instant
+                    // gives the HH:mm tag. Past starts and rows without one (legacy
+                    // clobbered rows) do not belong in the day plan.
+                    val startsAt = attrs.optString("startsAt").takeIf(String::isNotBlank)
+                        ?.let { runCatching { java.time.Instant.parse(it) }.getOrNull() }
+                        ?: return@mapNotNull null
+                    if (startsAt.isBefore(now)) return@mapNotNull null
+                    val zoned = startsAt.atZone(zone)
+                    val projectId = attrs.optString("projectId").takeIf(String::isNotBlank)
+                    DailyPlanItem(
+                        id = row.id,
+                        title = attrs.optString("title").ifBlank { "Untitled event" },
+                        dueAt = zoned.toLocalDate(),
+                        projectId = projectId,
+                        project = projectId?.let { projectNames[it] },
+                        kind = row.type,
+                        timeLabel = zoned.format(java.time.format.DateTimeFormatter.ofPattern("HH:mm")),
+                    )
+                }
             }.getOrNull()
         }
         .toList()
