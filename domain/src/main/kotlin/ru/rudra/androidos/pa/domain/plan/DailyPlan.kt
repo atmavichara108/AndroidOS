@@ -16,6 +16,10 @@ data class DailyPlanItem(
     val priority: String? = null,
     val projectId: String? = null,
     val project: String? = null,
+    /** Entity kind: "TASK" (default), "EVENT", "MEETING" — events show in Today too. */
+    val kind: String = "TASK",
+    /** Pre-formatted start time "HH:mm" in the device zone (events/meetings). */
+    val timeLabel: String? = null,
 )
 
 enum class DueStatus { OVERDUE, TODAY, UPCOMING, NO_DUE }

@@ -25,7 +25,22 @@ data class UiPlanItem(
     val title: String,
     val dueLabel: String? = null,
     val priority: String? = null,
-)
+    /** "TASK" (default) or "EVENT"/"MEETING" — non-tasks render a kind tag, no Done. */
+    val kind: String = "TASK",
+    /** Start time "HH:mm" for events/meetings. */
+    val timeLabel: String? = null,
+) {
+    val isTask: Boolean get() = kind == "TASK"
+
+    /** Russian tag for non-task kinds; null for tasks (they need no tag). */
+    val kindLabel: String?
+        get() = when (kind) {
+            "TASK" -> null
+            "EVENT" -> "СОБЫТИЕ"
+            "MEETING" -> "ВСТРЕЧА"
+            else -> kind
+        }
+}
 
 data class UiPlanBucket(
     val id: String,
@@ -122,6 +137,22 @@ private fun PlanBucket(bucket: UiPlanBucket, onAction: (UiDailyPlanAction) -> Un
                     ) {
                         Text(item.title, style = MaterialTheme.typography.bodyLarge)
                         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            item.kindLabel?.let { label ->
+                                Text(
+                                    label,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontFamily = FontFamily.Monospace,
+                                    color = MaterialTheme.colorScheme.secondary,
+                                )
+                            }
+                            item.timeLabel?.let { t ->
+                                Text(
+                                    t,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontFamily = FontFamily.Monospace,
+                                    color = MaterialTheme.colorScheme.primary,
+                                )
+                            }
                             item.dueLabel?.let {
                                 Text(
                                     "Due: $it",
@@ -133,12 +164,14 @@ private fun PlanBucket(bucket: UiPlanBucket, onAction: (UiDailyPlanAction) -> Un
                             PriorityTag(item.priority)
                         }
                     }
-                    OutlinedButton(
-                        onClick = { onAction(UiDailyPlanAction.CompleteTask(item.id)) },
-                        colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.primary),
-                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
-                    ) {
-                        Text("✓ Done")
+                    if (item.isTask) {
+                        OutlinedButton(
+                            onClick = { onAction(UiDailyPlanAction.CompleteTask(item.id)) },
+                            colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.primary),
+                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+                        ) {
+                            Text("✓ Done")
+                        }
                     }
                 }
             }

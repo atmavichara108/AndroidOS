@@ -123,6 +123,7 @@ private fun defaultDailyPlan() = UiDailyPlanState(
             listOf(
                 UiPlanItem("plan-2", "Позвонить Анне и обсудить встречу", "2026-09-29", "High"),
                 UiPlanItem("plan-3", "Проверить макет инбокса", "2026-09-29", "Medium"),
+                UiPlanItem("plan-6", "Созвон с командой", "2026-09-29", kind = "EVENT", timeLabel = "15:30"),
             ),
         ),
         UiPlanBucket(

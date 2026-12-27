@@ -21,6 +21,8 @@ fun dailyPlanToUiState(
             title = item.title,
             dueLabel = item.dueAt?.let(dueFormat),
             priority = item.priority,
+            kind = item.kind,
+            timeLabel = item.timeLabel,
         )
     }
 

@@ -59,4 +59,27 @@ class DailyPlanMapperTest {
         assertEquals(0, state.total)
         assertTrue(state.isEmpty)
     }
+
+    @Test fun kindAndTimeLabelCarryOverAndDefaultToTask() {
+        val plan = DailyPlan(
+            overdue = emptyList(),
+            today = listOf(
+                DailyPlanItem("e1", "Встреча в среду", today, kind = "EVENT", timeLabel = "14:00"),
+                DailyPlanItem("t1", "Обычная задача", today),
+            ),
+            upcoming = emptyList(),
+            noDue = emptyList(),
+        )
+
+        val items = dailyPlanToUiState(plan).buckets[1].items
+
+        assertEquals("EVENT", items[0].kind)
+        assertEquals("14:00", items[0].timeLabel)
+        assertEquals("СОБЫТИЕ", items[0].kindLabel)
+        assertFalse(items[0].isTask)
+        // Default stays a task: existing fixtures keep their behaviour.
+        assertEquals("TASK", items[1].kind)
+        assertEquals(null, items[1].kindLabel)
+        assertTrue(items[1].isTask)
+    }
 }
