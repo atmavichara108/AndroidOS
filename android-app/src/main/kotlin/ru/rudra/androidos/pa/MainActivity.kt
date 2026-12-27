@@ -1016,12 +1016,23 @@ private fun buildApprovalExtras(db: PaDatabase, title: String, kind: String): Ap
             )
         }
 
-        val clarify = ClarificationPlanner.plan(guess, resolution).map { q ->
+        var clarify = ClarificationPlanner.plan(guess, resolution).map { q ->
             when (q) {
                 ClarificationQuestion.KIND -> ClarifyField.KIND
                 ClarificationQuestion.PROJECT -> ClarifyField.PROJECT
                 ClarificationQuestion.RECURRING -> ClarifyField.RECURRING
             }
+        }
+        // The pressed button (kind) is the user's answer, not a guess: for a
+        // chosen TASK the PROJECT+RECURRING questions must be asked even when
+        // the classifier is confident in a different kind — otherwise project
+        // attachment and recurrence are never collected (device bug 26.12:
+        // "панели уточнений нет, проекты не привязываются"). KIND stays only
+        // when the planner itself is unsure (low confidence / NO_INTENT).
+        if (kind == "TASK") {
+            clarify = clarify.filterNot { it == ClarifyField.KIND }
+            if (ClarifyField.PROJECT !in clarify) clarify = clarify + ClarifyField.PROJECT
+            if (ClarifyField.RECURRING !in clarify) clarify = clarify + ClarifyField.RECURRING
         }
         val projectOptions = projectInfos.map { UiProjectOption(it.id, it.title) }
         val resolvedProjectId =
